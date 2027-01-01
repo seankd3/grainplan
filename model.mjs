@@ -1,3 +1,4 @@
+import { solveCedar } from './cedar.mjs'
 import { fits } from './packing.mjs'
 import { solveBoard } from './boards.mjs'
 
@@ -158,7 +159,7 @@ function layout(parts, plan, errors) {
 // Candidate settings occur at strip capacity changes. Check both factory-edge
 // fits and full trims: the space between them is too narrow for the blade.
 export function sheetSavings(plan, result) {
-  if (plan.version === 2) return []
+  if (plan.version !== 1) return []
   const target = Math.min(result.sheets.length - 1, plan.quantity)
   if (target < 1) return []
   const { stockLength, stockWidth, height, thickness, kerf, shelves } = plan
@@ -193,6 +194,7 @@ export function sheetSavings(plan, result) {
 }
 
 export function solve(plan) {
+  if (plan?.version === 3) return solveCedar(plan)
   if (plan?.version === 2) return solveBoard(plan)
   const errors = []
   const result = { errors, parts: [], sheets: [], gap: null, waste: null }

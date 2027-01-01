@@ -121,8 +121,8 @@ const changes = {
   thinner: 'thickness',
 }
 const words = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ')
-const count = `(\\d+|a|${words.join('|')})`
-const asCount = (s) => (s === 'a' ? 1 : words.includes(s) ? words.indexOf(s) : Number(s))
+const count = `(\\d+|an|a|${words.join('|')})`
+const asCount = (s) => (s === 'a' || s === 'an' ? 1 : words.includes(s) ? words.indexOf(s) : Number(s))
 const names = (map) => '(' + Object.keys(map).join('|') + ')'
 const clause = (pattern) => new RegExp('^' + pattern + '(?=$|[ ,;])')
 function relative(plan, key, delta) {
@@ -161,6 +161,14 @@ const rules = [
 // instructions must leave the plan unchanged.
 export function interpret(text, plan) {
   if (plan.version === 2) return boardCommand(text, plan)
+  if (plan.version === 3) {
+    const match =
+      /^(?:set |make it )?(width|height|depth|opening|sweep|kerf|thickness|stock width|stock length)(?: to)? (.+)$/.exec(
+        normalize(text).replace(/[.!]$/, ''),
+      )
+    if (!match) throw new Error('Try “Set width to 14 inches” or “Set sweep to 2 inches”.')
+    return { [fields[match[1]] || match[1]]: parseLength(match[2], plan.units) }
+  }
   if (/\d,\d/.test(text)) throw new Error('Use a decimal point and omit thousands separators.')
   let rest = normalize(text)
     .replace(/[.!]$/, '')
@@ -195,29 +203,26 @@ export function interpret(text, plan) {
 function boardCommand(text, plan) {
   const invalid = boardProblem(plan)
   if (invalid) throw new Error(invalid)
-  const input = normalize(text)
+  const input = normalize(text).replace(/[.!]$/, '')
   const divide = /^(split|rip) (?:the board )?into (\d+) (?:equal )?(?:pieces|strips)$/.exec(input)
   if (divide)
     return { pieces: divideBoard(plan, Number(divide[2]), divide[1] === 'rip' ? 'width' : 'length') }
   const len = (n) => parseLength(n, plan.units)
-  // Only parse a leading numeric quantity with plural boards. A single
-  // board can start with a mixed fraction, e.g. 95 1/2" x 12".
-  const stock = /^(?:(?:use|start with) )?(?:(?:an|a|one) )?([\d.].*?)\s*[x×]\s*(.+?)(?: (boards?))?$/.exec(
-    input,
-  )
-  if (stock) {
-    const multiple = stock[3] === 'boards' && /^(\d+) (.+)$/.exec(stock[1])
-    if (stock[3] === 'boards' && !multiple) throw new Error('Specify the number of boards.')
-    return {
-      stockLength: len(multiple ? multiple[2] : stock[1]),
-      stockWidth: len(stock[2]),
-      quantity: multiple ? Number(multiple[1]) : 1,
-    }
+  const stock = /^(?:(?:use|start with) )?(.+?)\s*[x×]\s*(.+?)(?: (boards?))?$/.exec(input)
+  if (stock && !/^(add|cut|move) /.test(input)) {
+    let length = stock[1],
+      quantity = 1
+    if (stock[3] === 'boards') {
+      const multiple = new RegExp('^' + count + ' (.+)$').exec(length)
+      if (!multiple || lengthPattern.test(length)) throw new Error('Specify an unambiguous number of boards.')
+      quantity = asCount(multiple[1])
+      length = multiple[2]
+    } else length = length.replace(/^(?:a|an|one) /, '')
+    return { stockLength: len(length), stockWidth: len(stock[2]), quantity }
   }
-  const add =
-    /^(?:cut|add) (?:(\d+|one|two|three|four|a) )?([a-z][a-z -]*?) (?:at )?([\d.].*?)\s*[x×]\s*(.+)$/.exec(
-      input,
-    )
+  const add = new RegExp(
+    '^(?:cut|add) (?:' + count + ' )?([a-z][a-z -]*?) (?:at )?([\\d.].*?)\\s*[x×]\\s*(.+)$',
+  ).exec(input)
   if (add)
     return {
       pieces: addPieces(

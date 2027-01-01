@@ -1,5 +1,5 @@
 import { addPieces, blank, divideBoard, editPiece, orientations, riser, solid } from './boards.mjs'
-import { formatInput, parseLength } from './commands.mjs'
+import { formatInput, parseLength, formatLength } from './commands.mjs'
 
 const $ = (id) => document.getElementById(id)
 export const escape = (name) =>
@@ -61,7 +61,41 @@ export function workshop({ current, change, choose, notify, layout }) {
     choose(null)
     change({ ...plan, pieces })
   })
+  function edit(mode) {
+    $('editor-panel').hidden = !mode
+    $('add-part').hidden = mode !== 'add'
+    $('inspector').hidden = mode !== 'edit'
+    $('editor-title').textContent = mode === 'edit' ? 'Edit part' : 'New part'
+  }
+  $('close-edit').onclick = () => {
+    choose(null)
+    edit(null)
+    change(current().plan)
+  }
+  function previewSplit() {
+    const { plan } = current()
+    if (plan.version !== 2 || plan.pieces.length) return
+    try {
+      const parts = divideBoard(plan, Number($('divide-count').value), $('divide-axis').value)
+      const { length, width } = parts[0]
+      $('split-preview').textContent =
+        parts.length +
+        ' × ' +
+        formatLength(length, plan.units) +
+        ' by ' +
+        formatLength(width, plan.units) +
+        ' after kerf'
+      $('split').querySelector('button').disabled = false
+    } catch (error) {
+      $('split-preview').textContent = error.message
+      $('split').querySelector('button').disabled = true
+    }
+  }
+  $('split').oninput = previewSplit
   $('focus-add').onclick = () => {
+    choose(null)
+    edit('add')
+    $('sidebar').scrollTop = 0
     $('add-name').focus()
     $('add-name').select()
   }
@@ -160,10 +194,13 @@ export function workshop({ current, change, choose, notify, layout }) {
     $('project-name').value = plan.title
     const empty = !result.parts.length
     $('split').hidden = !empty
-    $('intro').hidden = $('quick').hidden = !empty
+    previewSplit()
+    $('intro').hidden = $('quick').hidden = !empty || plan.version !== 2
     $('raw-size').textContent = [plan.stockLength, plan.stockWidth, plan.thickness].map(fmt).join(' × ')
     $('parts').innerHTML = empty
-      ? '<p>No parts yet. Add a piece using its finished size. Length follows the grain.</p>'
+      ? plan.version === 3
+        ? '<p>Check your dimensions.</p>'
+        : '<p>Add a part by finished size or divide the board into equal pieces.</p>'
       : result.parts
           .map(
             (p) => `
@@ -173,8 +210,15 @@ export function workshop({ current, change, choose, notify, layout }) {
           )
           .join('')
     const chosen = result.parts.find((p) => p.id === selected)
-    $('inspector').hidden = !chosen
-    if (chosen) {
+    edit(chosen && plan.version === 2 ? 'edit' : null)
+    if (chosen && plan.version === 3)
+      $('parts')
+        .querySelector('[aria-pressed=true]')
+        .insertAdjacentHTML(
+          'afterend',
+          `<div class="details">${chosen.bevels.length ? '45° bevel · ' + chosen.bevels.join(' + ') : 'Square ends'} · ${fmt(chosen.thickness)} thick</div>`,
+        )
+    if (chosen && plan.version === 2) {
       $('inspector').innerHTML = panel(
         chosen,
         result.parts.filter((p) => p !== chosen),
@@ -186,7 +230,7 @@ export function workshop({ current, change, choose, notify, layout }) {
     const title = `${boards.length} / ${plan.quantity} board${plan.quantity === 1 ? '' : 's'} used`
     $('usage').innerHTML =
       `<h3>${title}</h3>${boards.length ? `<p>${result.unplaced.length ? 'Partial layout · ' : ''}${(100 * (1 - result.waste)).toFixed(1)}% in parts</p>${materialUse(boards)}` : '<p>Full board available</p>'}
-    <p>Use measured dimensions. An 8 ft × 1 ft board here means 96″ × 12″ of usable wood.</p>`
+    ${boards.length ? `<meter min="0" max="1" value="${1 - result.waste}"></meter>` : ''}`
     $('stockline').hidden = empty || $('scene').hidden || !boards.length
     if (boards.length) {
       const i = Math.max(
@@ -201,7 +245,9 @@ export function workshop({ current, change, choose, notify, layout }) {
       ? 'Review plan'
       : empty
         ? 'Ready to design'
-        : 'All parts fit available stock'
+        : plan.version === 3
+          ? 'All blanks fit available stock'
+          : 'All parts fit available stock'
     $('valid').classList.toggle('error', !!result.errors.length)
   }
   return { update, add }

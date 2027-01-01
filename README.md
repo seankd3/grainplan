@@ -11,7 +11,7 @@ Start with the wood you have. Lay out individual parts in 3D and get a cut seque
 Use Node.js 24.2 or newer. Run `npm start` in this directory and open [the workshop](http://127.0.0.1:4173). Set `PORT` to choose another local port. Stop the server with Ctrl+C.
 
 1. In **Free build**, enter usable length and width after squaring, quantity, actual thickness and measured saw kerf. A fresh tab starts with one 96″ × 12″ × ¾″ board and a ⅛″ kerf. Measure your stock. Enter 11¼″ if that is the actual width of a nominal 12″ board. **New build** clears the parts and keeps your stock settings.
-2. Name a part and enter finished dimensions. Length runs with the grain. Choose an orientation, then **Add part**. Each piece starts beside the last. Alternatively, **Split** crosscuts one whole board or rips it into equal strips after subtracting the separating kerfs. One ⅛″ crosscut through a 96″ board gives two equal panels measuring **47 15/16″ each**. The sizes stay fixed if you later change the stock.
+2. Choose **Add part**, name it and enter finished dimensions. Length runs with the grain. Choose an orientation, then **Add part**. Close the editor with Esc or × to return to stock and parts. Each piece starts beside the last. Alternatively, **Split** crosscuts one whole board or rips it into equal strips after subtracting the separating kerfs. One ⅛″ crosscut through a 96″ board gives two equal panels measuring **47 15/16″ each**. The sizes stay fixed if you later change the stock.
 3. Select a part in the drawing, stock map or cut list. Edit its size, orientation or position and press **Apply**. To line it up, choose another part, a face and alignment, then press **Place**. This sets the position once. Drag a part in X/Y or X/Z to move it. Nearby faces snap together. Hold Alt for just the 1 mm or 1/16″ grid. Drag empty space to orbit, scroll to zoom and double-click to reset.
 4. Open **Cut guide**. Each step names the piece to cut and the two results. Measure from the left end for crosscuts or the top edge for rips on that particular blank. Kerf falls to the right or below. B numbers are intermediate blanks, P numbers are finished parts, and R numbers are offcuts after kerf. Blank and remainder numbers restart on each board. **Add as part** reuses an offcut's dimensions and recalculates the whole layout before you start checking off parts.
 5. **Save** downloads a JSON design. **Open** restores it. Free build keeps the current draft and cut marks in the tab when session storage is available. Save a file before closing it. Drafts with overlaps or parts that won't fit can be saved. Resolve errors before printing plans or labels. Editing the design clears cut marks. Changing display units preserves them.
@@ -39,6 +39,25 @@ Parts added by command start flat. Use the inspector to turn sides upright and p
 Free build supports up to 64 rectangular pieces, six right-angle orientations and 1–20 identical boards. The [planner](packing.mjs) tries several part orders and straight cuts across loose blanks. A full kerf is required for every trim. Parts keep their grain direction. The planner never adds stock. A partial layout shows what fit and flags remaining parts. A different cut order could still work. Waste counts blade loss and unused material on boards actually opened.
 
 The model checks for overlaps. It permits disconnected pieces and does not design joints, account for defects or wood movement, or verify support and load capacity. Confirm those separately. Inch displays round to 1/64″ and metric displays to 0.001 mm. An ≈ marks rounding. Use the metric values in the cut guide for finer splits.
+
+## Cedar nightstand
+
+Open [the cedar workspace](http://127.0.0.1:4173/#cedar) after starting the workshop. The design buttons keep overall dimensions and material settings and reset the shelf clearance and side sweep. Choose a profile, then tune both values. **Front**, **Side** and **Top** give aligned views. **3D** resets the camera. Press **/** for commands such as `Set width to 14 inches` or `Set sweep to 2 inches`. On a phone, **Edit** jumps to the controls.
+
+![Cedar nightstand workspace](docs/cedar.png)
+
+| Design | Shape and storage |
+| --- | --- |
+| Cove | A waisted side with two feet and a scalloped charging shelf |
+| Arch | A tall arch under each side and a high cubby |
+| Ribbon | Curved sides and two shelves with opposing scoops. Allow for separate bracing. |
+| Still | Straight sides and a low shelf for books |
+
+The defaults are 14″ wide × 24″ tall × 11¼″ deep. Measure your space before buying. The stock calculation assumes a **finished, flat panel**. To use narrower aromatic cedar, allow extra width and length for jointing, glue-up, squaring, defects and milling to the measured thickness. Enter the usable panel dimensions after milling. The planner does not optimize a glue-up.
+
+**Cut guide** breaks stock into rectangular blanks first. Keep the two outside side faces and top in sequence for a grain wrap when stock permits. Mark the front edges. The sides each get one 45° bevel at the top and the top gets one at each end. Keep the **outside long points** at the listed sizes. These cuts remove material inside the blanks. Stock usage is calculated before bevels and shaping.
+
+**1:1 profiles** exports SVG outlines from the same geometry as the drawing. Print at actual size, verify the 100 mm line, and mirror the sides. The long axis in the SVG runs left to right with the front edge at the top of the page. The notch opens to the rear. The printable plans give shelf positions and the cable gap. Choose reinforcement, wood movement allowances, joinery and restraint before building. The rendered grain is illustrative. Only this template supports curved profiles and waterfall bevels.
 
 ## Open bookcase
 
@@ -97,6 +116,7 @@ node -p 'JSON.stringify({op:"inspect",plan:require("./case.grainplan.json")})' |
 
 | op | Request fields besides op | Response |
 | --- | --- | --- |
+| nightstand | optional patch to cedar defaults | full |
 | build | optional patch to Free build defaults | full |
 | create | optional patch to bookcase defaults | full |
 | inspect | plan | full |
@@ -104,6 +124,12 @@ node -p 'JSON.stringify({op:"inspect",plan:require("./case.grainplan.json")})' |
 | change | plan, patch with fields to replace | full |
 | command | plan, text with a supported command | full |
 | validate | plan | ok, errors |
+
+### Nightstand files (version 3)
+
+Run `echo '{"op":"nightstand","patch":{"design":"Ribbon"}}' | node cli.mjs`. The returned plan stores version, title, design, units, stockLength, stockWidth, quantity, thickness, kerf, width, height, depth, opening and sweep. Design is one of Cove, Arch, Ribbon and Still. Dimensions are in millimetres. The opening is the clear height between the shelf and top. Sweep is the maximum setback of the side's front edge.
+
+The nightstand operation loads the selected preset before applying overrides. As in the other formats, change only replaces supplied fields. Each derived part has a profile of points in local length and width coordinates, plus bevels on the start or end of the outside face. The sheets and steps use the version 2 conventions. Unlike free parts, the mitered pieces meet along a diagonal within their overlapping blank envelopes.
 
 ### Free build files (version 2)
 

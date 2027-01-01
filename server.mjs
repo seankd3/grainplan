@@ -6,6 +6,7 @@ const assets = new Set([
   'index.html',
   'app.mjs',
   'boards.mjs',
+  'cedar.mjs',
   'packing.mjs',
   'workshop.mjs',
   'drawing.mjs',
