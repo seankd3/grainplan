@@ -208,7 +208,12 @@ export function draw(canvas, plan, result, view, paper = false) {
       frontX = sx >= 0 ? W : 0
     measure(project(leftX, 0, leftZ), project(leftX, H, leftZ), H, -42, 0)
     measure(project(0, 0, frontZ), project(W, 0, frontZ), W, 0, 34)
-    measure(project(frontX, 0, 0), project(frontX, 0, D), D, 0, 34)
+    // Separate crowded fractional labels by moving depth to the top rear edge.
+    const labelSpan =
+      ctx.measureText(formatLength(W, units)).width + ctx.measureText(formatLength(D, units)).width + 32
+    const crowded = boundX * scale < labelSpan
+    if (crowded) measure(project(W - frontX, H, 0), project(W - frontX, H, D), D, 0, -28)
+    else measure(project(frontX, 0, 0), project(frontX, 0, D), D, 0, 34)
   }
   return faces.reverse()
 }

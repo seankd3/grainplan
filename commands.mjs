@@ -1,3 +1,5 @@
+import { fieldError } from './model.mjs'
+
 // Measurements in files and patches are always millimetres.
 const number = String.raw`(?:\d+(?:[ -]\d+)?\/\d+|\d*\.\d+|\d+)`
 const unit = String.raw`(?:millimet(?:er|re)s?|centimet(?:er|re)s?|mm|cm|m|inches|inch|in|")`
@@ -112,6 +114,11 @@ const count = `(\\d+|a|${words.join('|')})`
 const asCount = (s) => (s === 'a' ? 1 : words.includes(s) ? words.indexOf(s) : Number(s))
 const names = (map) => '(' + Object.keys(map).join('|') + ')'
 const clause = (pattern) => new RegExp('^' + pattern + '(?=$|[ ,;])')
+function relative(plan, key, delta) {
+  const error = fieldError(key, plan[key])
+  if (error) throw new Error('Cannot apply a relative edit. ' + error)
+  return plan[key] + delta
+}
 const rules = [
   [clause(`${names(fields)}(?: to| of)? (${measurement})`), ([, field, n], len) => [fields[field], len(n)]],
   [
@@ -123,7 +130,7 @@ const rules = [
     ([, n, change], len, plan) => {
       const field = changes[change]
       const subtract = ['narrower', 'shorter', 'shallower', 'thinner'].includes(change)
-      return [field, plan[field] + (subtract ? -1 : 1) * len(n)]
+      return [field, relative(plan, field, (subtract ? -1 : 1) * len(n))]
     },
   ],
   [
@@ -134,7 +141,7 @@ const rules = [
     clause(`(?:(add|remove) )?${count} (?:interior )?(shelf|shelves|sheets?)`),
     ([, op, n, noun], len, plan) => {
       const key = noun.startsWith('sheet') ? 'quantity' : 'shelves'
-      return [key, op ? plan[key] + (op === 'add' ? 1 : -1) * asCount(n) : asCount(n)]
+      return [key, op ? relative(plan, key, (op === 'add' ? 1 : -1) * asCount(n)) : asCount(n)]
     },
   ],
 ]

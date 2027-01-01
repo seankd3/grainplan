@@ -569,6 +569,9 @@ small button {
   }
 }
 @media (max-width: 1060px) {
+  .editor input {
+    font-size: 12px;
+  }
   main {
     grid-template-columns: 238px 1fr 240px;
   }
@@ -639,7 +642,7 @@ small button {
     padding: 7px 10px;
   }
   main {
-    display: block;
+    grid-template-columns: 1fr;
   }
   #command-area {
     width: 95%;
@@ -656,6 +659,15 @@ small button {
   }
   aside {
     --pad: 20px;
+  }
+}
+/* Keep the lower dimension leaders clear of the orbit controls. */
+article {
+  container-type: inline-size;
+}
+@container (max-width: 600px) {
+  #drawing {
+    height: calc(100% - 38px);
   }
 }
 @page {

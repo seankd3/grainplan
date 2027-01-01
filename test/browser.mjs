@@ -22,11 +22,27 @@ try {
     const prototype = CanvasRenderingContext2D.prototype
     const original = prototype.fillText
     window.painted = []
+    window.dimensions = []
     prototype.fillText = function (text, ...args) {
       if (this.canvas.id === 'drawing') window.painted.push(text)
+      if (this.canvas.id === 'figure' && /mm|″/.test(text)) {
+        window.dimensions.push({ text, x: args[0], y: args[1], width: this.measureText(text).width + 12 })
+      }
       return original.call(this, text, ...args)
     }
   })
+  async function checkPrintedLabels() {
+    await page.pdf({ format: 'Letter' })
+    const dimensions = await page.evaluate(() => window.dimensions.splice(0))
+    assert.equal(dimensions.length, 3)
+    for (const [i, a] of dimensions.entries())
+      for (const b of dimensions.slice(i + 1)) {
+        assert.ok(
+          Math.abs(a.x - b.x) >= (a.width + b.width) / 2 || Math.abs(a.y - b.y) >= 20,
+          a.text + ' overlaps ' + b.text,
+        )
+      }
+  }
   const field = async (name, value) => {
     await page.fill('#' + name, String(value))
     await page.press('#' + name, 'Enter')
@@ -46,6 +62,12 @@ try {
   assert.match(await get('parts'), /864 mm × 300 mm/)
   assert.ok((await painted()).includes('1800 mm'))
   if (process.env.CAPTURE) await page.screenshot({ path: 'docs/workshop.png' })
+  await page.click('#in')
+  await checkPrintedLabels()
+  await page.click('#mm')
+  await field('width', 500)
+  await checkPrintedLabels()
+  await page.click('#undo')
   const start = await snapshot()
   const box = await page.locator('#drawing').boundingBox()
   await page.mouse.move(box.x + box.width / 2, box.y + 150)
@@ -116,6 +138,7 @@ try {
   assert.equal(await page.locator('#paper [data-cut]').count(), 6)
   for (const width of [1280, 920, 390, 320]) {
     await page.setViewportSize({ width, height: 800 })
+    assert.ok((await page.locator('#drawing').boundingBox()).y < 200, 'model below fold at ' + width)
     assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth), 'overflow at ' + width)
   }
   assert.deepEqual(problems, [])

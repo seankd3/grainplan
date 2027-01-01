@@ -47,3 +47,16 @@ test('agent receives machine-readable invalid and infeasible responses', () => {
     assert.equal(invoke(req, 2).ok, false)
   }
 })
+
+test('relative commands cannot coerce malformed source dimensions or counts into valid plans', () => {
+  for (const [change, text] of [
+    [{ width: null }, 'make it 80 mm wider'],
+    [{ shelves: true }, 'add one shelf'],
+    [{ quantity: '3' }, 'remove a sheet'],
+    [{ height: -20 }, 'make it 500 mm taller'],
+  ]) {
+    const reply = invoke({ op: 'command', plan: { ...defaults, ...change }, text }, 2)
+    assert.match(reply.errors[0], /relative edit/)
+    assert.equal(reply.parts, undefined)
+  }
+})

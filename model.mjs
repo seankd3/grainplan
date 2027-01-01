@@ -16,12 +16,29 @@ export const defaults = Object.freeze({
 // Absorb arithmetic noise when two lengths meet at a factory edge.
 const epsilon = 1e-8
 
-function validate(plan, errors, key, label, min, max, count = false) {
-  const value = plan[key]
+const limits = {
+  width: ['Width', 0.01, 100000],
+  height: ['Height', 0.01, 100000],
+  depth: ['Depth', 0.01, 100000],
+  thickness: ['Measured thickness', 0.01, 100000],
+  shelves: ['Shelf count', 0, 24, true],
+  kerf: ['Kerf', 0, 100],
+  stockLength: ['Sheet length', 0.01, 100000],
+  stockWidth: ['Sheet width', 0.01, 100000],
+  quantity: ['Sheet quantity', 1, 100, true],
+}
+
+export function fieldError(key, value) {
+  const [label, min, max, count] = limits[key]
   if (!Number.isFinite(value) || value < min || value > max || (count && !Number.isInteger(value))) {
-    errors.push(
-      `${label} must be ${count ? 'a whole number ' : ''}from ${min} to ${max}${count ? '' : ' mm'}.`,
-    )
+    return `${label} must be ${count ? 'a whole number ' : ''}from ${min} to ${max}${count ? '' : ' mm'}.`
+  }
+}
+
+function validate(plan, errors, keys) {
+  for (const key of keys) {
+    const error = fieldError(key, plan[key])
+    if (error) errors.push(error)
   }
 }
 
@@ -142,11 +159,7 @@ export function solve(plan) {
   }
   if (plan.version !== defaults.version) errors.push('Unsupported Grainplan version.')
   if (!['mm', 'in'].includes(plan.units)) errors.push('Units must be mm or in.')
-  validate(plan, errors, 'width', 'Width', 0.01, 100000)
-  validate(plan, errors, 'height', 'Height', 0.01, 100000)
-  validate(plan, errors, 'depth', 'Depth', 0.01, 100000)
-  validate(plan, errors, 'thickness', 'Measured thickness', 0.01, 100000)
-  validate(plan, errors, 'shelves', 'Shelf count', 0, 24, true)
+  validate(plan, errors, ['width', 'height', 'depth', 'thickness', 'shelves'])
   if (errors.length) return result
 
   const gap = (plan.height - (plan.shelves + 2) * plan.thickness) / (plan.shelves + 1)
@@ -160,10 +173,7 @@ export function solve(plan) {
   result.gap = gap
   result.parts = makeParts(plan, gap)
 
-  validate(plan, errors, 'kerf', 'Kerf', 0, 100)
-  validate(plan, errors, 'stockLength', 'Sheet length', 0.01, 100000)
-  validate(plan, errors, 'stockWidth', 'Sheet width', 0.01, 100000)
-  validate(plan, errors, 'quantity', 'Sheet quantity', 1, 100, true)
+  validate(plan, errors, ['kerf', 'stockLength', 'stockWidth', 'quantity'])
   if (errors.length) return result
   result.sheets = layout(result.parts, plan, errors)
   if (result.sheets.length) {
