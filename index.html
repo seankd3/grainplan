@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Open bookcase · Grainplan</title>
+    <link rel="icon" href="assets/icon.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <header>
+      <h1><img src="assets/icon.svg" alt="" />Grainplan</h1>
+      <b class="project">Open bookcase</b>
+      <div class="actions">
+        <button id="undo" data-icon="undo" title="Undo (Ctrl+Z)"></button>
+        <button id="redo" data-icon="redo" title="Redo (Ctrl+Shift+Z)"></button>
+        <div class="switch units"><button id="mm">mm</button><button id="in">in</button></div>
+        <button id="open" data-icon="folder" title="Open plan"><span>Open</span></button>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+        <button id="save" data-icon="save" title="Save plan"><span>Save</span></button>
+        <button id="print" class="primary" data-icon="print" title="Print plans">
+          <span>Print plans</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <aside id="design">
+        <h2 data-icon="tune">Parameters</h2>
+        <section>
+          <h3>Bookcase</h3>
+          <div id="case-fields"></div>
+          <div id="gap"></div>
+        </section>
+        <section>
+          <h3>Material</h3>
+          <div class="material"><i></i> Birch plywood</div>
+          <div id="material-fields"></div>
+        </section>
+        <section>
+          <h3>Sheet stock</h3>
+          <div id="stock-fields"></div>
+        </section>
+        <footer>Planning only. Check loads, joinery and anchoring before building.</footer>
+      </aside>
+      <article>
+        <nav>
+          <div class="switch">
+            <button id="model" data-icon="box">3D model</button
+            ><button id="layout" data-icon="layout">Sheet layout</button>
+          </div>
+          <div class="switch" id="tools">
+            <button id="dims" data-icon="ruler" title="Dimensions"></button
+            ><button id="labels" data-icon="tag" title="Part labels"></button>
+            <button id="explode" data-icon="layers" title="Exploded view"></button>
+          </div>
+        </nav>
+        <div id="scene">
+          <canvas
+            id="drawing"
+            tabindex="0"
+            aria-label="Bookcase. Drag or use arrow keys to rotate, scroll to zoom, double click to reset."
+          ></canvas>
+          <div id="orbit">
+            <span data-icon="orbit">Drag to orbit</span>
+            <div class="switch">
+              <button id="minus" data-icon="minus" title="Zoom out"></button
+              ><button id="fit" data-icon="fit" title="Reset view"></button
+              ><button id="plus" data-icon="plus" title="Zoom in"></button>
+            </div>
+          </div>
+        </div>
+        <div id="sheets" hidden></div>
+        <div id="alerts" role="alert" hidden></div>
+        <div id="command-area">
+          <div id="reply" role="status" hidden></div>
+          <div id="examples" hidden>
+            <h3>Local commands · No AI chat</h3>
+            <p>Use numbers with mm, inches or the current unit. Try a command below.</p>
+            <button>Make it 960 mm wide with 5 shelves</button>
+            <button>Add one shelf</button>
+            <button>Use 3/4 inch plywood</button>
+            <button>Set kerf to 1/8 inch</button>
+          </div>
+          <form id="command">
+            <span data-icon="prompt"></span>
+            <input
+              id="phrase"
+              aria-label="Describe an edit"
+              placeholder="Make it 960 mm wide with 5 shelves"
+              autocomplete="off"
+              maxlength="500"
+              required
+            />
+            <button id="help" data-icon="help" title="Supported commands" type="button"></button>
+            <button class="primary" data-icon="arrow" title="Apply command"></button>
+          </form>
+          <small>Local commands · <button id="show-examples">See examples</button></small>
+        </div>
+      </article>
+      <aside id="output">
+        <h2 data-icon="list">Cut list <span id="total"></span></h2>
+        <section id="parts"></section>
+        <section id="usage"></section>
+        <footer id="valid"></footer>
+      </aside>
+    </main>
+    <div id="paper"></div>
+  </body>
+</html>

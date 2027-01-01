@@ -1,0 +1,175 @@
+// Plans and results use millimetres throughout. Only the display uses units.
+export const defaults = Object.freeze({
+  version: 1,
+  units: 'mm',
+  width: 900,
+  height: 1800,
+  depth: 300,
+  shelves: 4,
+  thickness: 18,
+  kerf: 3.2,
+  stockLength: 2440,
+  stockWidth: 1220,
+  quantity: 2,
+})
+
+// Absorb arithmetic noise when two lengths meet at a factory edge.
+const epsilon = 1e-8
+
+function validate(plan, errors, key, label, min, max, count = false) {
+  const value = plan[key]
+  if (!Number.isFinite(value) || value < min || value > max || (count && !Number.isInteger(value))) {
+    errors.push(
+      `${label} must be ${count ? 'a whole number ' : ''}from ${min} to ${max}${count ? '' : ' mm'}.`,
+    )
+  }
+}
+
+function makeParts({ width, height, depth, shelves, thickness: t }, gap) {
+  // Origin at the outside lower left front. X right, Y up, Z toward the back.
+  const span = width - 2 * t
+  const panel = (id, name, x, y, side = false) => ({
+    id,
+    name,
+    x,
+    y,
+    z: 0,
+    dx: side ? t : span,
+    dy: side ? height : t,
+    dz: depth,
+    length: side ? height : span,
+    width: depth,
+    thickness: t,
+  })
+  return [
+    panel('A1', 'Left side', 0, 0, true),
+    panel('A2', 'Right side', width - t, 0, true),
+    panel('B1', 'Top', t, height - t),
+    panel('B2', 'Bottom', t, 0),
+    ...Array.from({ length: shelves }, (_, i) =>
+      panel(`C${i + 1}`, `Shelf ${i + 1}`, t, (i + 1) * (gap + t)),
+    ),
+  ]
+}
+
+// A finished piece can end at the factory edge. Otherwise reserve the full
+// blade width for the final trim, even if the offcut would be very small.
+function fits(span, stock, kerf) {
+  return Math.abs(span - stock) <= epsilon || span + kerf <= stock + epsilon
+}
+
+// All parts have the same depth and only two possible grain lengths.
+// Try each mix of sides and horizontals for a strip, caching the best packing
+// of the remainder. Minimizing strips also minimizes sheets for this rip plan.
+function packStrips(parts, { stockLength, kerf }) {
+  const memo = new Map()
+  function best(sides, horizontals) {
+    if (!sides && !horizontals) return []
+    const key = sides + ',' + horizontals
+    if (memo.has(key)) return memo.get(key)
+    let shortest = null
+    for (let a = sides; a >= 0; a--) {
+      for (let b = horizontals; b >= 0; b--) {
+        if (!a && !b) continue
+        const length = a * parts[0].length + b * parts[2].length + (a + b - 1) * kerf
+        if (!fits(length, stockLength, kerf)) continue
+        const rest = best(sides - a, horizontals - b)
+        if (!shortest || rest.length + 1 < shortest.length) {
+          shortest = [[a, b], ...rest]
+        }
+      }
+    }
+    memo.set(key, shortest)
+    return shortest
+  }
+
+  // Each individual panel has already been checked for fit.
+  const sides = parts.slice(0, 2)
+  const horizontals = parts.slice(2)
+  return best(sides.length, horizontals.length).map(([a, b]) => [
+    ...sides.splice(0, a),
+    ...horizontals.splice(0, b),
+  ])
+}
+
+function layout(parts, plan, errors) {
+  const { stockLength, stockWidth, kerf, depth, quantity } = plan
+  if (!fits(depth, stockWidth, kerf)) {
+    errors.push('Panel depth does not fit across the sheet. Check sheet width and trim kerf.')
+  }
+  for (const [part, label] of [
+    [parts[0], 'Sides'],
+    [parts[2], 'Horizontal panels'],
+  ]) {
+    if (!fits(part.length, stockLength, kerf)) {
+      errors.push(`${label} do not fit along the grain. Check sheet length and trim kerf.`)
+    }
+  }
+  if (errors.length) return []
+
+  const sheets = []
+  let y = 0
+  for (const strip of packStrips(parts, plan)) {
+    if (!sheets.length || !fits(y + depth, stockWidth, kerf)) {
+      sheets.push({ cuts: [] })
+      y = 0
+    }
+    let x = 0
+    for (const { id, length, width } of strip) {
+      sheets.at(-1).cuts.push({ id, x, y, length, width })
+      x += length + kerf
+    }
+    y += depth + kerf
+  }
+  if (sheets.length > quantity) {
+    errors.push(`Need ${sheets.length} sheets for this layout. Only ${quantity} available.`)
+  }
+  return sheets
+}
+
+export function solve(plan) {
+  const errors = []
+  const result = { errors, parts: [], sheets: [], gap: null, waste: null }
+  if (
+    !plan ||
+    typeof plan !== 'object' ||
+    Array.isArray(plan) ||
+    !Object.keys(defaults).every((key) => Object.hasOwn(plan, key)) ||
+    Object.keys(plan).some((key) => !Object.hasOwn(defaults, key))
+  ) {
+    errors.push('Expected a complete Grainplan plan with no unknown fields.')
+    return result
+  }
+  if (plan.version !== defaults.version) errors.push('Unsupported Grainplan version.')
+  if (!['mm', 'in'].includes(plan.units)) errors.push('Units must be mm or in.')
+  validate(plan, errors, 'width', 'Width', 0.01, 100000)
+  validate(plan, errors, 'height', 'Height', 0.01, 100000)
+  validate(plan, errors, 'depth', 'Depth', 0.01, 100000)
+  validate(plan, errors, 'thickness', 'Measured thickness', 0.01, 100000)
+  validate(plan, errors, 'shelves', 'Shelf count', 0, 24, true)
+  if (errors.length) return result
+
+  const gap = (plan.height - (plan.shelves + 2) * plan.thickness) / (plan.shelves + 1)
+  if (plan.width - 2 * plan.thickness <= epsilon) {
+    errors.push('Width must exceed the combined thickness of both sides.')
+  }
+  if (gap <= epsilon) {
+    errors.push('No clear opening left. Increase height or reduce shelf count or thickness.')
+  }
+  if (errors.length) return result
+  result.gap = gap
+  result.parts = makeParts(plan, gap)
+
+  validate(plan, errors, 'kerf', 'Kerf', 0, 100)
+  validate(plan, errors, 'stockLength', 'Sheet length', 0.01, 100000)
+  validate(plan, errors, 'stockWidth', 'Sheet width', 0.01, 100000)
+  validate(plan, errors, 'quantity', 'Sheet quantity', 1, 100, true)
+  if (errors.length) return result
+  result.sheets = layout(result.parts, plan, errors)
+  if (result.sheets.length) {
+    const used = result.parts.reduce((area, p) => area + p.length * p.width, 0)
+    const total = result.sheets.length * plan.stockLength * plan.stockWidth
+    result.waste = Math.max(0, 1 - used / total)
+  }
+  return result
+}
