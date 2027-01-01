@@ -6,7 +6,11 @@ import { server } from '../server.mjs'
 import { solve } from '../model.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright-core')
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH,
+  // Full Chrome otherwise leaves window.print() waiting for preview to close in headless mode.
+  args: ['--disable-print-preview'],
+})
 server.listen(0, '127.0.0.1')
 await once(server, 'listening')
 try {
@@ -166,10 +170,21 @@ try {
   assert.ok(await page.isChecked('[data-piece=A1]'))
   assert.equal(await page.getAttribute('#in', 'aria-pressed'), 'true')
   await page.click('#mm')
+  await page.evaluate(() => {
+    window.addEventListener(
+      'afterprint',
+      () => {
+        window.labelsPrinted = true
+      },
+      { once: true },
+    )
+  })
   await page.click('#print-labels')
+  await page.waitForFunction(() => window.labelsPrinted)
   assert.equal(await page.locator('.sticker').count(), 8)
   assert.match(await get('paper'), /Underside from case bottom\s+356.4 mm/)
-  await page.pdf({ format: 'Letter' })
+  const guide = await page.pdf({ format: 'Letter' })
+  assert.ok(guide.length > 10000)
   assert.match(await get('paper'), /\[x\]/)
   assert.match(await get('paper'), /Offcuts after kerf/)
   assert.equal(await page.locator('.sticker').count(), 0)
