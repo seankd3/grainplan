@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Open bookcase · Grainplan</title>
+    <title>Grainplan</title>
     <link rel="icon" href="assets/icon.svg" />
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="app.mjs"></script>
@@ -11,7 +11,14 @@
   <body>
     <header>
       <h1><img src="assets/icon.svg" alt="" />Grainplan</h1>
-      <b class="project">Open bookcase</b>
+      <label id="name-box" class="board-only" data-icon="pen"
+        ><input id="project-name" aria-label="Project name" maxlength="48"
+      /></label>
+      <select class="project" id="mode" aria-label="Workspace">
+        <option value="2">Free build</option>
+        <option value="3">Cedar nightstand</option>
+        <option value="1">Open bookcase</option>
+      </select>
       <div class="actions">
         <button id="undo" data-icon="undo" title="Undo (Ctrl+Z)"></button>
         <button id="redo" data-icon="redo" title="Redo (Ctrl+Shift+Z)"></button>
@@ -19,29 +26,91 @@
         <button id="open" data-icon="folder" title="Open plan"><span>Open</span></button>
         <input id="file" type="file" accept=".json,application/json" hidden />
         <button id="save" data-icon="save" title="Save plan"><span>Save</span></button>
-        <button id="print" class="primary" data-icon="print" title="Print plans">
+        <button id="print" data-icon="print" title="Print plans">
           <span>Print plans</span>
         </button>
       </div>
     </header>
     <main>
-      <aside id="design">
-        <h2 data-icon="tune">Parameters</h2>
-        <section>
-          <h3>Bookcase</h3>
-          <div id="case-fields"></div>
-          <div id="gap"></div>
-        </section>
-        <section>
-          <h3>Material</h3>
-          <div class="material"><i></i> Birch plywood</div>
-          <div id="material-fields"></div>
-        </section>
-        <section>
-          <h3>Sheet stock</h3>
-          <div id="stock-fields"></div>
-        </section>
-        <footer>Planning only. Check loads, joinery and anchoring before building.</footer>
+      <aside id="sidebar">
+        <div id="design">
+          <section class="cedar-only" id="shape">
+            <h2 data-icon="box">Nightstand</h2>
+            <div id="variants" class="switch" aria-label="Nightstand design"></div>
+            <p id="design-note"></p>
+            <div id="shape-fields"></div>
+            <p id="envelope"></p>
+          </section>
+          <section class="case-only">
+            <h3>Bookcase</h3>
+            <div id="case-fields"></div>
+            <div id="gap"></div>
+          </section>
+          <section id="material">
+            <h3 class="case-only">Material</h3>
+            <div class="material case-only"><i></i> Birch plywood</div>
+            <div id="material-fields"></div>
+          </section>
+          <section id="stock">
+            <div class="between">
+              <h2 data-icon="layers"><span id="stock-label">Stock</span></h2>
+              <button class="free-only" id="new-build" title="Clear parts and keep stock" data-icon="plus">
+                New build
+              </button>
+            </div>
+            <div class="cedar-only" id="species"><span></span>Aromatic cedar</div>
+            <div id="stock-fields"></div>
+          </section>
+        </div>
+        <div id="output">
+          <div class="between" id="parts-head">
+            <h2 data-icon="list">Parts <span id="total"></span></h2>
+            <button id="focus-add" class="primary free-only" data-icon="plus">Add part</button>
+          </div>
+          <section id="parts"></section>
+          <form id="split" class="free-only">
+            <h3>Equal split</h3>
+            <div class="between">
+              <input
+                id="divide-count"
+                type="number"
+                aria-label="Equal pieces"
+                min="2"
+                max="64"
+                required
+                value="2"
+              />
+              <select id="divide-axis" aria-label="Split direction">
+                <option value="length">Crosscut</option>
+                <option value="width">Rip strips</option>
+              </select>
+              <button>Split</button>
+            </div>
+            <p><output id="split-preview"></output></p>
+          </form>
+
+          <section id="usage"></section>
+          <footer>Planning only. Check joints, loads and anchoring.</footer>
+        </div>
+        <div id="editor-panel" hidden>
+          <div class="between">
+            <h2 id="editor-title"></h2>
+            <button id="close-edit" title="Back to parts" data-icon="close"></button>
+          </div>
+          <form id="add-part">
+            <label>Part name<input id="add-name" placeholder="Top, side, rail…" maxlength="48" /></label>
+            <div class="two">
+              <label>Length → grain<input id="add-length" required /></label>
+              <label>Width<input id="add-width" required /></label>
+            </div>
+            <label>Orientation<select id="add-axes"></select></label>
+            <div class="between">
+              <label>Qty<input id="add-count" type="number" value="1" min="1" max="64" required /></label>
+              <button class="primary" data-icon="plus">Add part</button>
+            </div>
+          </form>
+          <section id="inspector" hidden></section>
+        </div>
       </aside>
       <article>
         <nav>
@@ -50,17 +119,33 @@
             ><button id="layout" data-icon="layout">Sheet layout</button>
           </div>
           <div class="switch" id="tools">
+            <button id="grid" data-icon="grid" title="Work grid"></button>
+            <select id="plane" class="free-only" title="Drag parts in this plane" aria-label="Drag plane">
+              <option value="xy">Move X/Y</option>
+              <option value="xz">Move X/Z</option>
+            </select>
             <button id="dims" data-icon="ruler" title="Dimensions"></button
             ><button id="labels" data-icon="tag" title="Part labels"></button>
-            <button id="explode" data-icon="layers" title="Exploded view"></button>
+            <button id="explode" class="case-only" data-icon="layers" title="Exploded view"></button>
           </div>
         </nav>
         <div id="scene">
+          <button id="jump" data-icon="tune">Edit</button>
+          <div id="angle">
+            <button id="preset" data-icon="box" title="Reset 3D view">3D</button
+            ><button id="front">Front</button><button id="side">Side</button><button id="top">Top</button>
+          </div>
+          <svg id="compass" viewBox="-49 -49 98 98" aria-label="View axes"></svg>
           <canvas
             id="drawing"
             tabindex="0"
             aria-label="Bookcase. Drag or use arrow keys to rotate, scroll to zoom, double click to reset."
           ></canvas>
+          <div id="intro" hidden>
+            <h3>Stock preview</h3>
+            <strong id="raw-size"></strong>
+          </div>
+          <div id="drag-hint"></div>
           <div id="orbit">
             <span data-icon="orbit">Drag to orbit</span>
             <div class="switch">
@@ -69,6 +154,15 @@
               ><button id="plus" data-icon="plus" title="Zoom in"></button>
             </div>
           </div>
+        </div>
+        <div id="quick" hidden>
+          <span>Start with a project</span><button id="nightstand" data-icon="box">Cedar nightstand</button
+          ><button id="example-build" data-icon="layers">Desk riser</button>
+        </div>
+        <div id="stockline" hidden></div>
+        <div id="cedar-tools" class="cedar-only">
+          <span>45° waterfall miters</span
+          ><button id="profile-download" data-icon="save">1:1 profiles</button>
         </div>
         <div id="sheets" hidden></div>
         <div id="alerts" role="alert" hidden></div>
@@ -95,15 +189,11 @@
             <button id="help" data-icon="help" title="Supported commands" type="button"></button>
             <button class="primary" data-icon="arrow" title="Apply command"></button>
           </form>
-          <small>Local commands · <button id="show-examples">See examples</button></small>
+          <div id="status">
+            <span id="valid"></span><button id="show-examples">Local commands <kbd>/</kbd></button>
+          </div>
         </div>
       </article>
-      <aside id="output">
-        <h2 data-icon="list">Cut list <span id="total"></span></h2>
-        <section id="parts"></section>
-        <section id="usage"></section>
-        <footer id="valid"></footer>
-      </aside>
     </main>
     <div id="paper"></div>
   </body>

@@ -1,9 +1,15 @@
+import { cedar, cedarProblem, template, designs, variant } from './cedar.mjs'
 import { defaults, solve, sheetSavings } from './model.mjs'
 import { parseLength, formatInput, formatLength, interpret } from './commands.mjs'
-import { draw, home, hit } from './drawing.mjs'
+import { blank, boardProblem, editPiece, moved } from './boards.mjs'
+import { workshop, escape, boardPreview } from './workshop.mjs'
+import { draw, home, hit, dragDelta, assemblyBounds } from './drawing.mjs'
 
 const $ = (id) => document.getElementById(id)
 const icons = {
+  pen: 'M4 16 16 4l4 4L8 20H4zm10-10 4 4',
+  close: 'M6 6l12 12M6 18 18 6',
+  grid: 'M4 4h16v16H4zM4 12h16M12 4v16',
   undo: 'M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-3',
   redo: 'M16 4l5 5-5 5m5-5H10a6 6 0 0 0 0 12h3',
   folder: 'M3 19V5h7l2 3h9v11H3Z',
@@ -34,23 +40,68 @@ for (const el of document.querySelectorAll('[data-icon]')) {
 
 // Keep the current job in this tab only. A saved design never carries cut marks.
 const jobKey = 'grainplan.job.v1'
-const finished = new Set()
-let plan = defaults
+const draftKey = 'grainplan.free.v2'
+const modeKey = 'grainplan.mode'
+const custom = () => plan.version !== 1
+const night = () => plan.version === 3
+const cedarKey = 'grainplan.cedar.v3'
+const problemFor = (p) => (p.version === 3 ? cedarProblem(p) : boardProblem(p))
+const cedarHome = { yaw: 0.61, pitch: 0.395, zoom: 1 }
+function samePlan(a, b, ignoreUnits = false) {
+  return Object.keys(a).every(
+    (k) =>
+      (ignoreUnits && k === 'units') ||
+      a[k] === b[k] ||
+      (k === 'pieces' && JSON.stringify(a[k]) === JSON.stringify(b[k])),
+  )
+}
+const boardHome = { ...home, pitch: 0.18 }
+const stockHome = { ...home, pitch: 0.44, yaw: 0.66 }
+const startView = () => (night() ? cedarHome : custom() ? (plan.pieces.length ? boardHome : stockHome) : home)
+const bookExamples = $('examples').innerHTML
+const bookPlaceholder = $('phrase').placeholder
+const jobs = {
+  3: { plan: cedar, finished: new Set() },
+  1: { plan: defaults, finished: new Set() },
+  2: { plan: blank, finished: new Set() },
+}
+let plan = blank
 try {
-  const job = JSON.parse(sessionStorage.getItem(jobKey))
-  if (job && Array.isArray(job.finished)) {
-    const restored = solve(job.plan)
-    if (!restored.errors.length) {
-      for (const part of restored.parts) if (job.finished.includes(part.id)) finished.add(part.id)
-      if (finished.size) plan = job.plan
-    }
+  for (const [version, key] of [
+    [1, jobKey],
+    [2, draftKey],
+    [3, cedarKey],
+  ]) {
+    const saved = JSON.parse(sessionStorage.getItem(key))
+    if (saved?.plan?.version !== version || !Array.isArray(saved.finished)) continue
+    const restored = solve(saved.plan)
+    if (version !== 1 ? problemFor(saved.plan) : restored.errors.length) continue
+    const job = jobs[version]
+    job.plan = saved.plan
+    if (!restored.errors.length)
+      for (const part of restored.parts) if (saved.finished.includes(part.id)) job.finished.add(part.id)
   }
+  const mode = sessionStorage.getItem(modeKey)
+  plan = jobs[mode === '3' ? 3 : mode === '1' || (!mode && jobs[1].finished.size) ? 1 : 2].plan
 } catch {
   /* Storage can be disabled. The live checklist still works. */
 }
+if (location.hash === '#cedar') plan = jobs[3].plan
+$('variants').innerHTML = Object.keys(designs)
+  .map((d) => `<button id="variant-${d}">${d}</button>`)
+  .join('')
+for (const design of Object.keys(designs))
+  $('variant-' + design).onclick = () => change(variant(plan, design))
 
+let finished = jobs[plan.version].finished
 function rememberJob() {
+  jobs[plan.version].plan = plan
   try {
+    sessionStorage.setItem(modeKey, String(plan.version))
+    if (custom()) {
+      sessionStorage.setItem(night() ? cedarKey : draftKey, JSON.stringify({ plan, finished: [...finished] }))
+      return
+    }
     if (finished.size) sessionStorage.setItem(jobKey, JSON.stringify({ plan, finished: [...finished] }))
     else sessionStorage.removeItem(jobKey)
   } catch {
@@ -59,18 +110,35 @@ function rememberJob() {
 }
 
 function switchPlan(next) {
-  if (Object.keys(plan).some((key) => key !== 'units' && next[key] !== plan[key])) {
+  const switching = next.version !== plan.version
+  if (switching) {
+    finished = jobs[next.version].finished
+    view.selected = null
+    view.explode = false
+
+    if (location.hash === '#cedar' && next.version !== 3)
+      history.replaceState(null, '', location.pathname + location.search)
+    $('sidebar').scrollTop = 0
+    $('editor-panel').hidden = true
+  }
+
+  const previous = jobs[next.version].plan
+  if (!samePlan(previous, next, true)) {
     finished.clear()
     $('sheets').scrollTop = 0
   }
+  const stockChanged =
+    next.version === 2 && plan.version === 2 && !!next.pieces.length !== !!plan.pieces.length
   plan = next
+  if (switching || stockChanged) Object.assign(view, startView())
   rememberJob()
   render()
+  if (switching) showLayout(false)
 }
 let result = solve(plan)
 const past = [],
   future = []
-const view = { ...home, dims: true, labels: false, explode: false, selected: null }
+const view = { ...startView(), grid: true, dims: true, labels: false, explode: false, selected: null }
 const fmt = (n) => formatLength(n, plan.units)
 const size = (...values) => values.map(fmt).join(' × ')
 const waste = () => (100 * result.waste).toFixed(1) + '%'
@@ -85,7 +153,11 @@ function notify(message, error = false) {
   timer = setTimeout(() => ($('reply').hidden = true), error ? 6500 : 3500)
 }
 function change(next) {
-  if (Object.keys(plan).every((key) => plan[key] === next[key])) return render()
+  if (next.version !== 1) {
+    const problem = problemFor(next)
+    if (problem) return notify(problem, true)
+  }
+  if (samePlan(plan, next)) return render()
   past.push(plan)
   if (past.length > 100) past.shift()
   future.length = 0
@@ -99,7 +171,14 @@ function travel(from, to) {
 $('undo').onclick = () => travel(past, future)
 $('redo').onclick = () => travel(future, past)
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') $('examples').hidden = true
+  if (event.key === 'Escape') {
+    if (!$('examples').hidden) $('examples').hidden = true
+    else if (!$('editor-panel').hidden) $('close-edit').click()
+  }
+  if (event.key === '/' && !event.target.matches('input,select')) {
+    event.preventDefault()
+    $('phrase').focus()
+  }
   if (event.target.matches('input')) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
     event.preventDefault()
@@ -108,7 +187,30 @@ document.addEventListener('keydown', (event) => {
 })
 for (const units of ['in', 'mm']) $(units).onclick = () => change({ ...plan, units })
 
+const free = workshop({
+  current: () => ({ plan, result, selected: view.selected }),
+  change,
+  choose: (id) => (view.selected = id),
+  notify,
+  layout: showLayout,
+})
+window.addEventListener('hashchange', () => {
+  if (location.hash === '#cedar' && !night()) change(jobs[3].plan)
+})
+$('mode').onchange = () => change(jobs[$('mode').value].plan)
+$('jump').onclick = () => $('sidebar').scrollIntoView({ block: 'start' })
+$('nightstand').onclick = () => change(jobs[3].plan)
+$('profile-download').onclick = () => {
+  if (!night() || result.errors.length) return
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([template(plan, result.parts)], { type: 'image/svg+xml' }))
+  link.download = plan.design + '-profiles.svg'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
 const fields = {
+  opening: 'Shelf clearance',
+  sweep: 'Side sweep',
   width: 'Width',
   height: 'Height',
   depth: 'Depth',
@@ -163,6 +265,10 @@ function field(container, key) {
       if (count && !/^\d+$/.test(text)) throw new Error('Enter a whole number.')
       const value = count ? Number(text) : parseLength(text, plan.units)
       if (!Number.isFinite(value)) throw new Error('Number too large.')
+      if (custom()) {
+        const problem = problemFor({ ...plan, [key]: value })
+        if (problem) throw new Error(problem)
+      }
       change({ ...plan, [key]: value })
     } catch (error) {
       updateField(key)
@@ -171,6 +277,7 @@ function field(container, key) {
   }
 }
 for (const key of ['width', 'height', 'depth', 'shelves']) field('case', key)
+for (const key of ['opening', 'sweep']) field('shape', key)
 for (const key of ['thickness', 'kerf']) field('material', key)
 for (const key of ['stockLength', 'stockWidth', 'quantity']) field('stock', key)
 function updateField(key) {
@@ -178,7 +285,7 @@ function updateField(key) {
   if (counts[key]) {
     input.value = plan[key]
     $(key + '-minus').disabled = plan[key] <= counts[key][0]
-    $(key + '-plus').disabled = plan[key] >= counts[key][1]
+    $(key + '-plus').disabled = plan[key] >= (custom() ? 20 : counts[key][1])
   } else {
     input.value = fmt(plan[key]).replace(/ mm|″/, '')
     input.nextElementSibling.textContent = plan.units
@@ -188,12 +295,17 @@ function updateField(key) {
 
 let faces = []
 function paint() {
-  if (!$('scene').hidden) faces = draw($('drawing'), plan, result, view)
+  if ($('scene').hidden) return
+  drawCompass()
+  if (plan.version === 2 && !result.parts.length) {
+    draw(canvas, plan, { parts: [boardPreview(plan)] }, { ...view, labels: false })
+    faces = []
+  } else faces = draw(canvas, plan, result, view)
 }
 const canvas = $('drawing')
 new ResizeObserver(paint).observe(canvas)
 function reset() {
-  Object.assign(view, home)
+  Object.assign(view, startView())
   paint()
 }
 function rotate(dx, dy) {
@@ -208,21 +320,51 @@ function zoom(factor) {
 let drag
 canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId)
-  drag = { x: e.clientX, y: e.clientY, moved: false }
+  const id = hit(faces, e.offsetX, e.offsetY)
+  const part = plan.version === 2 && result.parts.find((p) => p.id === id)
+  drag = { x: e.clientX, y: e.clientY, moved: false, part, original: result }
+  if (part) view.bounds = assemblyBounds(result.parts)
 }
 canvas.onpointermove = (e) => {
   if (!drag || !canvas.hasPointerCapture(e.pointerId)) return
   const x = e.clientX - drag.x,
     y = e.clientY - drag.y
   if (!drag.moved && Math.hypot(x, y) < 3) return
+  if (drag.part) {
+    const plane = $('plane').value
+    const delta = dragDelta(canvas, plan, drag.original, view, x, y, plane)
+    const patch = moved(drag.part, drag.original.parts, delta, plane, plan.units, !e.altKey)
+    const next = { ...plan, pieces: editPiece(plan, drag.part.id, patch) }
+    if (problemFor(next)) return
+    drag.moved = true
+    drag.next = next
+    result = solve(next)
+    view.selected = drag.part.id
+    paint()
+    $('drag-hint').textContent = Object.entries(patch)
+      .map(([k, v]) => k.toUpperCase() + ' ' + fmt(v))
+      .join(' · ')
+    return
+  }
   drag = { x: e.clientX, y: e.clientY, moved: true }
   rotate(-x, y)
 }
 canvas.onpointerup = (e) => {
-  if (drag && !drag.moved) select(hit(faces, e.offsetX, e.offsetY)?.[0])
+  view.bounds = null
+  if (drag?.next) change(drag.next)
+  else if (drag && !drag.moved) {
+    const id = hit(faces, e.offsetX, e.offsetY)
+    select(custom() ? id : id?.[0])
+  }
   drag = null
+  $('drag-hint').textContent = ''
 }
-canvas.onpointercancel = () => (drag = null)
+canvas.onpointercancel = () => {
+  drag = null
+  view.bounds = null
+  $('drag-hint').textContent = ''
+  render()
+}
 canvas.ondblclick = reset
 canvas.addEventListener(
   'wheel',
@@ -239,23 +381,64 @@ canvas.onkeydown = (e) => {
     rotate(...delta)
   }
 }
-$('fit').onclick = reset
+function drawCompass() {
+  const sx = Math.sin(view.yaw),
+    cx = Math.cos(view.yaw),
+    sy = Math.sin(view.pitch),
+    cy = Math.cos(view.pitch)
+  const axes = [
+    ['X', cx, sy * sx, '#fc957e'],
+    ['Y', 0, -cy, '#8ed6ac'],
+    ['Z', sx, -sy * cx, '#8cbdfc'],
+  ]
+  $('compass').innerHTML = axes
+    .map(
+      ([name, a, b, color]) =>
+        `<g transform="translate(${a * 34} ${b * 34})"><path d="M0 0l${-a * 34} ${-b * 34}" stroke="${color}" stroke-width="1.5"/><circle r="9" fill="${color}"/><text fill="#141719" y="3.5" font-size="10" font-weight="700" text-anchor="middle">${name}</text></g>`,
+    )
+    .join('')
+  for (const id of ['front', 'side', 'top', 'preset'])
+    setPressed(
+      id,
+      id ===
+        (view.pitch === Math.PI / 2
+          ? 'top'
+          : view.pitch === 0 && view.yaw === 0
+            ? 'front'
+            : view.pitch === 0 && view.yaw === Math.PI / 2
+              ? 'side'
+              : 'preset'),
+    )
+}
+for (const [id, yaw, pitch] of [
+  ['front', 0, 0],
+  ['top', 0, Math.PI / 2],
+  ['side', Math.PI / 2, 0],
+]) {
+  $(id).onclick = () => {
+    Object.assign(view, { yaw, pitch, zoom: 1 })
+    paint()
+  }
+}
+$('preset').onclick = $('fit').onclick = reset
 $('minus').onclick = () => zoom(0.85)
 $('plus').onclick = () => zoom(1 / 0.85)
-for (const key of ['dims', 'labels', 'explode'])
+for (const key of ['dims', 'labels', 'explode', 'grid'])
   $(key).onclick = () => {
     view[key] = !view[key]
     refreshView()
   }
 function refreshView() {
-  for (const key of ['dims', 'labels', 'explode']) setPressed(key, view[key])
+  for (const key of ['dims', 'labels', 'explode', 'grid']) setPressed(key, view[key])
   $('dims').disabled = view.explode
   paint()
 }
 function showLayout(layout) {
   notify('')
+  document.body.classList.toggle('cutting', layout)
   $('scene').hidden = $('tools').hidden = layout
   $('sheets').hidden = !layout
+  $('stockline').hidden = layout || !custom() || !result.sheets.length
   setPressed('layout', layout)
   setPressed('model', !layout)
   paint()
@@ -268,13 +451,17 @@ function select(id) {
   view.selected = view.selected === id ? null : id
   output()
   paint()
+  if (view.selected && plan.version === 2) {
+    $('sidebar').scrollTop = 0
+    if (innerWidth <= 880) $('editor-panel').scrollIntoView({ block: 'nearest' })
+  }
 }
 function sheet({ cuts, offcuts }, i, mode) {
   const mini = mode === 'mini',
     print = mode === 'print'
   const L = plan.stockLength,
     W = plan.stockWidth
-  const font = Math.min(L / 32, W / 12)
+  const font = custom() ? Math.min(L / 35, W / 4) : Math.min(L / 32, W / 12)
   const line = L / (mini ? 120 : 720)
   const pattern = mode + i
   return `<svg class="sheet" viewBox="0 0 ${L} ${W}" role="img" aria-label="Sheet ${i + 1}, grain along length">
@@ -293,12 +480,14 @@ function sheet({ cuts, offcuts }, i, mode) {
     }
     ${cuts
       .map(({ x, y, length, width, id }) => {
-        const selected = !print && view.selected === id[0]
+        const selected = !print && view.selected === (custom() ? id : id[0])
         const fill = print
           ? '#fff'
           : selected
             ? '#ffa252'
-            : { A: '#e0b485', B: '#f0cd9f', C: '#c79464' }[id[0]]
+            : custom()
+              ? ['#e0b485', '#ecce9d', '#cf9969', '#d5ac84'][Number(id.slice(1)) % 4]
+              : { A: '#e0b485', B: '#f0cd9f', C: '#c79464' }[id[0]]
         const fs = Math.min(font, width * 0.55, length / (id.length * 0.9))
         return `<g data-cut="${id}"><rect x="${x}" y="${y}" width="${length}" height="${width}" fill="${fill}" stroke="#28241f" stroke-width="${line}"/>${mini ? '' : `<text x="${x + length / 2}" y="${y + width / 2}" fill="#302417" font-family="monospace" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${id}</text>`}</g>`
       })
@@ -370,6 +559,12 @@ function guide(s, i, errors) {
 function progress() {
   const meter = $('progress')
   if (!meter) return
+  for (const button of document.querySelectorAll('[data-offcut]'))
+    button.disabled = finished.size > 0 || result.errors.length > 0
+  for (const button of document.querySelectorAll('[data-group]')) {
+    if (custom() && !result.unplaced.includes(button.dataset.group))
+      button.querySelector('.count').textContent = finished.has(button.dataset.group) ? '✓' : ''
+  }
   meter.textContent = finished.size + ' / ' + result.parts.length + ' parts ready'
   $('clear-cuts').disabled = !finished.size
   for (const element of document.querySelectorAll('main [data-cut]'))
@@ -391,6 +586,11 @@ function updateSavings() {
 function output() {
   const { parts, sheets, errors } = result
   $('total').textContent = parts.length + ' pcs'
+  if (custom()) {
+    free.update(plan, result, view.selected, fmt, sheet, materialUse)
+    showGuide(sheets, errors)
+    return
+  }
   $('parts').innerHTML = parts.length
     ? '<h3 class="between">Part <span>Qty</span></h3>'
     : 'Check the case dimensions.'
@@ -423,19 +623,28 @@ function output() {
     <div id="alternatives">${savings()}</div>`
     : title + '<p>Layout unavailable</p>'
   if (sheets.length) $('see').onclick = $('mini').onclick = () => showLayout(true)
-  $('sheets').innerHTML = sheets.length
-    ? `
-    <div class="between job-head"><b id="progress" role="status"></b><button id="clear-cuts">Reset marks</button>
-    <button id="print-labels" ${errors.length ? 'disabled' : ''}>${icon('print')} Print labels</button></div>
-    <p>Rip along the grain, then work left to right. Use finished lengths with ${measure(plan.kerf)} kerf on the waste side. Edge fits need no final cut.</p>
-    <p>Check off each labeled part. Plan edits reset marks. Switching units keeps them.</p>
-    ${sheets.map((s, i) => guide(s, i, errors)).join('')}`
-    : '<p>No feasible layout yet.</p>'
-  progress()
+  showGuide(sheets, errors)
   $('valid').innerHTML = errors.length
     ? icon('help') + 'Review plan'
     : icon('check') + 'All parts fit available stock'
   $('valid').classList.toggle('error', !!errors.length)
+}
+function showGuide(sheets, errors) {
+  $('sheets').innerHTML = sheets.length
+    ? `
+    ${errors.length ? '<p class="error">Preview only. Resolve all errors before cutting.</p>' : ''}
+    <div class="between job-head"><b id="progress" role="status"></b><button id="clear-cuts">Reset marks</button>
+    <button id="print-labels" ${errors.length ? 'disabled' : ''}>${icon('print')} Print labels</button></div>
+    ${custom() ? '<p>Measure each crosscut from the left end of the named blank and each rip from its top edge. Kerf falls to the right or below. B = next blank, P = part, R = remainder.</p>' : `<p>Rip along the grain, then work left to right. Use finished lengths with ${measure(plan.kerf)} kerf on the waste side. Edge fits need no final cut.</p>`}
+    <p>Check off each labeled part. Plan edits reset marks. Switching units keeps them.</p>
+    ${night() ? joinery() : ''}
+    ${sheets.map((s, i) => (custom() ? boardGuide(s, i, false) : guide(s, i, errors))).join('')}`
+    : '<p>Add parts that fit the board to see the cut guide.</p>'
+  progress()
+}
+$('stockline').onclick = (e) => {
+  const cut = e.target.closest('[data-cut]')
+  if (cut) select(cut.dataset.cut)
 }
 $('parts').onclick = (e) => {
   const btn = e.target.closest('button')
@@ -460,20 +669,83 @@ $('sheets').onclick = (e) => {
     return
   }
   const cut = e.target.closest('[data-cut]')
-  if (cut) select(cut.dataset.cut[0])
+  if (cut) select(custom() ? cut.dataset.cut : cut.dataset.cut[0])
+  const pick = e.target.closest('[data-offcut]')
+  if (pick && !finished.size && !result.errors.length) {
+    const [board, index] = pick.dataset.offcut.split('-')
+    const { length, width } = result.sheets[board].offcuts[index]
+    try {
+      free.add({ name: 'Offcut', length, width }, 1)
+    } catch (error) {
+      notify(error.message, true)
+    }
+  }
 }
 function render() {
   result = solve(plan)
   notify('')
-  for (const key of Object.keys(fields)) updateField(key)
+  $('mode').value = String(plan.version)
+  document.body.classList.toggle('free', plan.version === 2)
+  document.body.classList.toggle('cedar', night())
+  document.body.classList.toggle('book', !custom())
+  const fieldHost = night() ? 'shape-fields' : 'case-fields'
+  for (const key of ['depth', 'height', 'width']) {
+    const row = $(key).closest('.field')
+    if (row.parentElement !== $(fieldHost)) $(fieldHost).prepend(row)
+  }
+  $('design-note').textContent =
+    {
+      Cove: 'Curved sides and a charging shelf',
+      Still: 'Straight sides and a low book shelf',
+      Arch: 'Tall arches and a raised cubby',
+      Ribbon: 'Two shelves with mirrored scoops',
+    }[plan.design] || ''
+  $('profile-download').disabled = !!result.errors.length
+  for (const d of Object.keys(designs)) setPressed('variant-' + d, d === plan.design)
+  $('envelope').textContent = night() ? size(plan.width, plan.height, plan.depth) + '  ·  W × H × D' : ''
+  if (plan.version !== 2) $('editor-panel').hidden = true
+  document.title = (custom() ? plan.title : 'Open bookcase') + ' · Grainplan'
+  $('stock-label').textContent = custom() ? 'Board stock' : 'Sheet stock'
+  $('layout').lastChild.textContent = custom() ? 'Cut guide' : 'Sheet layout'
+  $('drawing').setAttribute(
+    'aria-label',
+    night()
+      ? 'Nightstand. Drag to orbit.'
+      : custom()
+        ? 'Assembly. Drag parts to move or drag empty space to orbit.'
+        : 'Bookcase. Drag to orbit.',
+  )
+  $('orbit').firstElementChild.lastChild.textContent =
+    plan.version === 2 && result.parts.length ? 'Drag part to move · background to orbit' : 'Drag to orbit'
+  if (!custom()) {
+    for (const id of ['intro', 'quick', 'stockline', 'inspector']) $(id).hidden = true
+    $('design').insertBefore($('material'), $('stock'))
+  } else $('design').insertBefore($('stock'), $('material'))
+  $('examples').innerHTML = night()
+    ? '<h3>Nightstand commands · No AI chat</h3><button>Set height to 24 inches</button><button>Set sweep to 2 inches</button><button>Set opening to 6 inches</button>'
+    : custom()
+      ? `<h3>Board commands · No AI chat</h3><p>Length follows grain. Use feet, inches or mm.</p><button>Split into 3 equal pieces</button><button>Use an 8ft x 1ft board</button><button>Add a top 36" x 12"</button><button>Add 2 sides 8" x 12"</button><button>Move P1 to 0, 8", 0</button><button>Set kerf to 1/8 inch</button>`
+      : bookExamples
+  $('phrase').placeholder = night()
+    ? 'Set width to 14 inches'
+    : custom()
+      ? 'Add 2 shelves 24" x 10"'
+      : bookPlaceholder
+  for (const key of ['stockLength', 'stockWidth', 'quantity']) {
+    const label = key === 'quantity' && custom() ? 'Boards available' : fields[key]
+    $(key).closest('.field').querySelector('label').textContent = label
+    $(key).setAttribute('aria-label', (custom() ? 'Board ' : 'Sheet ') + label)
+  }
+  for (const key of Object.keys(fields)) if (key in plan) updateField(key)
   for (const units of ['mm', 'in']) setPressed(units, plan.units === units)
   $('undo').disabled = !past.length
   $('redo').disabled = !future.length
-  $('gap').textContent = result.gap === null ? '' : fmt(result.gap) + ' clear per opening'
+  $('gap').textContent = custom() || result.gap === null ? '' : fmt(result.gap) + ' clear per opening'
   $('alerts').hidden = !result.errors.length
   $('alerts').textContent = result.errors.join(' ')
-  $('print').disabled = $('save').disabled = !!result.errors.length
-  if (!result.parts.some((p) => p.id[0] === view.selected)) view.selected = null
+  $('print').disabled = !!result.errors.length || !result.parts.length
+  $('save').disabled = !custom() && !!result.errors.length
+  if (!result.parts.some((p) => (custom() ? p.id : p.id[0]) === view.selected)) view.selected = null
   output()
   refreshView()
 }
@@ -492,8 +764,15 @@ $('command').onsubmit = (e) => {
   e.preventDefault()
   try {
     const patch = interpret($('phrase').value, plan)
+    if (custom()) {
+      const problem = problemFor({ ...plan, ...patch })
+      if (problem) throw new Error(problem)
+      if (patch.pieces)
+        view.selected = patch.pieces.length > plan.pieces.length ? patch.pieces[plan.pieces.length].id : null
+    }
     change({ ...plan, ...patch })
     $('phrase').value = ''
+    if (custom()) return
     if (!result.errors.length)
       notify(
         Object.keys(patch)
@@ -509,7 +788,7 @@ $('save').onclick = () => {
   link.href = URL.createObjectURL(
     new Blob([JSON.stringify(plan, null, 2) + '\n'], { type: 'application/json' }),
   )
-  link.download = 'open-bookcase.grainplan.json'
+  link.download = (custom() ? plan.title.replace(/[^a-z0-9_-]+/gi, '-') : 'open-bookcase') + '.grainplan.json'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
@@ -522,10 +801,14 @@ $('file').onchange = async () => {
     if (file.size > 64000) throw new Error('Plan exceeds 64 KB.')
     const next = JSON.parse(await file.text())
     const { errors } = solve(next)
-    if (errors.length) throw new Error(errors.join(' '))
-    finished.clear()
-    rememberJob()
+    if (next?.version !== 1) {
+      const problem = problemFor(next)
+      if (problem) throw new Error(problem)
+    } else if (errors.length) throw new Error(errors.join(' '))
+    view.selected = null
+    jobs[next.version].finished.clear()
     change(next)
+    rememberJob()
     reset()
     notify('Opened ' + file.name)
   } catch (error) {
@@ -544,10 +827,10 @@ function partLabels(parts, sheets) {
       s.cuts
         .map((c) => {
           const p = byId.get(c.id)
-          return `<div class="sticker"><div class="between"><strong>${p.id}</strong> ${p.name}<span>Sheet ${i + 1} · Strip ${c.strip}</span></div>
+          return `<div class="sticker"><div class="between"><strong>${p.id}</strong> ${escape(p.name)}<span>${custom() ? 'Board ' + (i + 1) : 'Sheet ' + (i + 1) + ' · Strip ' + c.strip}</span></div>
     <b>Grain → ${measure(c.length)}</b>
     <div>Width ${measure(c.width)} · Thickness ${measure(p.thickness)}</div>
-    <div>${p.id.startsWith('C') ? 'Underside from case bottom　' + measure(p.y) : 'Open bookcase · Birch plywood'}</div>
+    <div>${p.id.startsWith('C') ? 'Underside from case bottom　' + measure(p.y) : custom() ? escape(plan.title) : 'Open bookcase · Birch plywood'}</div>
     </div>`
         })
         .join(''),
@@ -574,6 +857,30 @@ function preparePrint() {
     rows,
   ) => `<table><thead><tr>${columns.map((c) => '<th>' + c + '</th>').join('')}</tr></thead>
     <tbody>${rows.map((row) => '<tr>' + row.map((v) => '<td>' + v + '</td>').join('') + '</tr>').join('')}</tbody></table>`
+  if (custom()) {
+    const dims = assemblyBounds(parts)
+    if (!dims) {
+      paper.textContent = 'No parts yet.'
+      return
+    }
+    paper.innerHTML = `<h1>Grainplan / ${escape(plan.title)}</h1><p>Assembly W × H × D　${size(dims.dx, dims.dy, dims.dz)} · ${measure(plan.thickness)} thick</p>
+    <canvas id="figure"></canvas>
+    <p>Positions from project origin. X right, Y up, Z back. Axes list grain, width, thickness in order. Verify all joints, supports and loads separately. ≈ indicates rounding.</p>
+    ${table(
+      ['Part', 'Length → grain', 'Width', 'Axes', 'X', 'Y', 'Z'],
+      parts.map((p) => [
+        p.id + ' ' + escape(p.name),
+        measure(p.length),
+        measure(p.width),
+        p.axes.toUpperCase(),
+        ...[p.x, p.y, p.z].map(measure),
+      ]),
+    )}
+    ${night() ? joinery() : ''}
+    ${sheets.map((s, i) => boardGuide(s, i, true)).join('')}`
+    draw($('figure'), plan, result, { ...startView(), dims: true, labels: true }, true)
+    return
+  }
   paper.innerHTML = `${header}
     <p>W × H × D　${size(plan.width, plan.height, plan.depth)} · ${plan.shelves} interior shelves</p>
     <canvas id="figure"></canvas>
@@ -629,3 +936,50 @@ function preparePrint() {
 }
 window.addEventListener('beforeprint', preparePrint)
 $('print').onclick = () => window.print()
+
+function joinery() {
+  if (!result.parts.length) return ''
+  const {
+    parts: [, top],
+    shelfY,
+    gap,
+    notch,
+    radius,
+  } = result
+  return `<div class="joinery"><h3>Aromatic cedar · Finish after rough cutting</h3>
+  <p>P1 → P2 → P3 form the waterfall. Mark the outside faces and front edges before cutting. Bevel the tops of both sides and both ends of the top at 45°, preserving the outside long points. Inside lengths are ${measure(plan.height - plan.thickness)} on each side and ${measure(top.length - 2 * plan.thickness)} across the top. Test the joint on scrap.</p>
+  <p>Use the 1:1 profiles for the mirrored sides and scooped shelf. Set the underside of P4 at ${measure(shelfY)} above the floor with its front corners flush. ${plan.design === 'Ribbon' ? 'Place P5 with the underside at ' + measure(result.parts[4].y) + ' above the floor, mirroring the scoop. Allow for separate bracing.' : 'Fit P5 vertically below the ' + (plan.design === 'Still' ? 'top' : 'shelf') + ' at the back.'} Leave ${measure(gap)} behind P4 and P5. The rear notch on P2 is centered ${measure(notch)} from the left with radius ${measure(radius)}.</p>
+  <p>Dry fit before easing exposed edges. Plan joint reinforcement and attachment separately. The blank layout excludes shaping loss. Verify stability and restraint before use.</p></div>`
+}
+function boardGuide(board, i, printing) {
+  const steps = board.steps
+    .map(
+      ({ source, axis, at, first, rest }, n) => `
+    <tr><td>${n + 1}</td><td>${source}</td><td>${axis === 'rip' ? 'Rip' : 'Crosscut'}</td>
+    <td>${measure(at)}</td><td>${first}${rest ? ' + ' + rest : ''}</td></tr>`,
+    )
+    .join('')
+  const parts = board.cuts
+    .map((c) => {
+      const name = escape(result.parts.find((p) => p.id === c.id).name)
+      const check = finished.has(c.id)
+      return `<label class="board-part">${printing ? (check ? '[x]' : '[　]') : `<input type="checkbox" data-piece="${c.id}" ${check ? 'checked' : ''} ${result.errors.length ? 'disabled' : ''}>`}
+      <b>${c.id} · ${name}</b><span>${measure(c.length)} × ${measure(c.width)}</span></label>`
+    })
+    .join('')
+  return `<section class="guide">
+  <div class="between"><b>Board ${i + 1} / ${result.sheets.length}</b><span>Grain → ${size(plan.stockLength, plan.stockWidth)} · Kerf ${measure(plan.kerf)}</span></div>
+  ${sheet(board, i, printing ? 'print' : 'full')}
+  ${printing ? '<p>Crosscut from the left, rip from the top. Kerf on the right or below. B = blank, P = part, R = remainder. Keep the grain running left to right.</p>' : ''}
+  <h3>Cut sequence</h3>
+  ${steps ? `<table><thead><tr><th>#</th><th>From</th><th>Cut</th><th>At</th><th>Gives</th></tr></thead><tbody>${steps}</tbody></table>` : 'Use the whole board.'}
+  <h3>Finished parts</h3>${parts}
+  ${board.offcuts.length ? '<h3>Offcuts after kerf</h3>' + (printing || night() ? '' : '<p>Adding a part recalculates the entire layout.</p>') : ''}
+  ${remains(board)
+    .map(
+      (line, j) =>
+        `<div class="between">${line}${printing || night() ? '' : `<button data-offcut="${i}-${j}" ${finished.size || result.errors.length ? 'disabled' : ''}>Add as part</button>`}</div>`,
+    )
+    .join('')}
+  </section>`
+}

@@ -1,3 +1,5 @@
+import { cedar, variant } from './cedar.mjs'
+import { blank } from './boards.mjs'
 import { defaults, solve, sheetSavings } from './model.mjs'
 import { interpret } from './commands.mjs'
 
@@ -10,6 +12,8 @@ export function run(request) {
   const { op, plan, patch, text } = request
   const keys = {
     create: ['patch'],
+    nightstand: ['patch'],
+    build: ['patch'],
     inspect: ['plan'],
     savings: ['plan'],
     validate: ['plan'],
@@ -19,10 +23,18 @@ export function run(request) {
   if (typeof op !== 'string' || !Object.hasOwn(keys, op)) throw new Error('Unknown operation.')
   if (Object.keys(request).some((k) => k !== 'op' && !keys[op].includes(k)))
     throw new Error('Unexpected request field.')
-  if (op !== 'create' && !object(plan)) throw new Error('Supply a plan object.')
+  if (op !== 'create' && op !== 'build' && op !== 'nightstand' && !object(plan))
+    throw new Error('Supply a plan object.')
   if ((op === 'change' || patch !== undefined) && !object(patch)) throw new Error('Supply a patch object.')
   if (op === 'command' && typeof text !== 'string') throw new Error('Supply a command string.')
-  const base = op === 'create' ? defaults : plan
+  const base =
+    op === 'create'
+      ? defaults
+      : op === 'build'
+        ? blank
+        : op === 'nightstand'
+          ? variant(cedar, patch?.design ?? cedar.design)
+          : plan
   const edits = op === 'command' ? interpret(text, base) : patch
   const next = { ...base, ...edits }
   const result = solve(next)

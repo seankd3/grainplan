@@ -1,3 +1,7 @@
+import { solveCedar } from './cedar.mjs'
+import { fits } from './packing.mjs'
+import { solveBoard } from './boards.mjs'
+
 // Plans and results use millimetres throughout. Only the display uses units.
 export const defaults = Object.freeze({
   version: 1,
@@ -67,12 +71,6 @@ function makeParts({ width, height, depth, shelves, thickness: t }, gap) {
       panel(`C${i + 1}`, `Shelf ${i + 1}`, t, (i + 1) * (gap + t)),
     ),
   ]
-}
-
-// A finished piece can end at the factory edge. Otherwise reserve the full
-// blade width for the final trim, even if the offcut would be very small.
-function fits(span, stock, kerf) {
-  return Math.abs(span - stock) <= epsilon || span + kerf <= stock + epsilon
 }
 
 // All parts have the same depth and only two possible grain lengths.
@@ -161,6 +159,7 @@ function layout(parts, plan, errors) {
 // Candidate settings occur at strip capacity changes. Check both factory-edge
 // fits and full trims: the space between them is too narrow for the blade.
 export function sheetSavings(plan, result) {
+  if (plan.version !== 1) return []
   const target = Math.min(result.sheets.length - 1, plan.quantity)
   if (target < 1) return []
   const { stockLength, stockWidth, height, thickness, kerf, shelves } = plan
@@ -195,6 +194,8 @@ export function sheetSavings(plan, result) {
 }
 
 export function solve(plan) {
+  if (plan?.version === 3) return solveCedar(plan)
+  if (plan?.version === 2) return solveBoard(plan)
   const errors = []
   const result = { errors, parts: [], sheets: [], gap: null, waste: null }
   if (
