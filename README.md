@@ -13,7 +13,17 @@ Use Node.js 24.2 or newer. In this directory run `npm start` and open [the works
 1. Set outside width, height and depth, then choose the number of **interior** shelves. Press Enter or leave a field to apply. Use the measured panel thickness, usable sheet dimensions, available sheet count and actual blade kerf.
 2. Drag to orbit, scroll to zoom and double-click to reset. Arrow keys rotate a focused drawing. Toggle dimensions, part IDs or the exploded view above the drawing. Select a cut-list row or panel to highlight the group and see shelf offsets. Overall dimensions apply to the assembled case.
 3. Check **Sheet layout**. Each rectangle has a part ID. Grain runs along sheet length. The first number in a cut size follows the grain. Switch between mm and in without changing the plan. Inch labels round to 1/64″ and metric labels to 0.001 mm. An ≈ marks approximation. Focus an input for the underlying value.
-4. **Save** downloads a plan JSON file. **Open** loads a saved plan. Save before reloading or closing, as edits live in memory. **Print plans** creates an assembly view, part list, offsets and individual sheet maps with cut coordinates. Choose PDF in the browser print dialog for a portable copy. Fix any errors before saving or printing. Undo and redo work across file opens.
+4. **Save** downloads a plan JSON file. **Open** loads a saved plan. Save a file to keep the design after closing the tab. **Print plans** creates an assembly view, part list, offsets and individual sheet maps with cut coordinates. Choose PDF in the browser print dialog for a portable copy. Fix any errors before saving or printing. Undo and redo work across file opens.
+
+## In the shop
+
+**Before buying plywood**, expand **Ways to use fewer sheets** under Sheet usage. The planner checks one change at a time, using whole millimetres or sixteenths of an inch for width and depth. It also checks lower shelf counts. Each option shows the new sheet count and waste. Apply one if it suits the project, or leave the dimensions alone. Undo restores the old design. With the example, changing the width from 900 to 846 mm keeps all four interior shelves and fits one sheet instead of two.
+
+**At the bench**, open **Sheet layout**. Each sheet lists how many strips to make, how many rips they require and the finished lengths in strip order. An edge fit uses the remaining material exactly. There is no final cut in that direction. The offcuts listed under the sheet already exclude the blade width. R numbers restart on each sheet. Very small offcuts are listed even when a map label would not fit.
+
+**Print labels** makes cut-apart paper labels in sheet order. Each gives the part ID, source sheet and strip, grain direction, dimensions and, for shelves, the underside height from the bottom of the case. **Print plans** includes the checklist, cut origins and offcut sizes.
+
+Check a part off when ready. Its rectangle turns green. While you have checked parts, the browser keeps the job in tab session storage, if available, so a reload can resume it. Switching units keeps marks. Changing dimensions, counts or kerf, opening a saved plan or choosing **Reset marks** clears them. The saved design never includes work progress. Suggestions hide once cutting starts.
 
 ## Describe or revise the case
 
@@ -53,6 +63,7 @@ node -p 'JSON.stringify({op:"inspect",plan:require("./case.grainplan.json")})' |
 | --- | --- | --- |
 | create | optional patch with overrides to defaults | full |
 | inspect | plan | full |
+| savings | plan | ok, errors, options |
 | change | plan, patch with fields to replace | full |
 | command | plan, text with a supported command | full |
 | validate | plan | ok, errors |
@@ -69,6 +80,10 @@ The default plan below shows all required fields. Unknown keys are rejected. Len
 ```
 
 A full response includes `ok`, `errors`, `plan`, `gap` (clear opening), `parts`, `sheets` and `waste` (0–1). Each part has `id,name,x,y,z,dx,dy,dz,length,width,thickness`. XYZ starts at the lower left front and increases right, up and back. The d-prefixed fields give extents. Each sheet has a `cuts` array with `id,x,y,length,width`. Sheet coordinates start at the upper left and increase right along grain and down across it.
+
+Each sheet also gives the number of strips and rips, kerfArea in mm² and offcuts with the same coordinate system as cuts. Each cut includes a one-based strip number and a crosscut flag. False means its far end already lies at the sheet edge.
+
+The savings operation checks the current plan and returns alternatives without changing it. Each option gives field, value (mm or count), sheets and waste. Use the field and value as a single change patch. When there are too few sheets, the original plan still returns exit 1 and any suggested changes must fit the available quantity. An empty options list means no tested single change qualifies.
 
 Exit 0 means feasible. Exit 1 means invalid or infeasible. Inspect errors before using any result. An undersupplied plan still shows the sheets needed. Impossible cuts omit layouts and impossible geometry omits parts. Unavailable gap or waste is null. Malformed requests and unsupported commands return `ok:false` with errors and exit 2.
 

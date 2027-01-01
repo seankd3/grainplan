@@ -128,20 +128,70 @@ function layout(parts, plan, errors) {
   let y = 0
   for (const strip of packStrips(parts, plan)) {
     if (!sheets.length || !fits(y + depth, stockWidth, kerf)) {
-      sheets.push({ cuts: [] })
+      sheets.push({ cuts: [], strips: 0, rips: 0, offcuts: [], kerfArea: 0 })
       y = 0
+    }
+    const sheet = sheets.at(-1)
+    sheet.strips++
+    if (stockWidth - y - depth > epsilon) {
+      sheet.rips++
+      sheet.kerfArea += stockLength * kerf
     }
     let x = 0
     for (const { id, length, width } of strip) {
-      sheets.at(-1).cuts.push({ id, x, y, length, width })
+      const crosscut = stockLength - x - length > epsilon
+      sheet.cuts.push({ id, x, y, length, width, strip: sheet.strips, crosscut })
+      if (crosscut) sheet.kerfArea += width * kerf
       x += length + kerf
     }
+    if (stockLength - x > epsilon) sheet.offcuts.push({ x, y, length: stockLength - x, width: depth })
     y += depth + kerf
+  }
+  // The uncut remainder below the last rip is one continuous rectangle.
+  for (const sheet of sheets) {
+    const y = sheet.strips * (depth + kerf)
+    if (stockWidth - y > epsilon) sheet.offcuts.push({ x: 0, y, length: stockLength, width: stockWidth - y })
   }
   if (sheets.length > quantity) {
     errors.push(`Need ${sheets.length} sheets for this layout. Only ${quantity} available.`)
   }
   return sheets
+}
+
+// Candidate settings occur at strip capacity changes. Check both factory-edge
+// fits and full trims: the space between them is too narrow for the blade.
+export function sheetSavings(plan, result) {
+  const target = Math.min(result.sheets.length - 1, plan.quantity)
+  if (target < 1) return []
+  const { stockLength, stockWidth, height, thickness, kerf, shelves } = plan
+  const imperial = plan.units === 'in'
+  const candidates = { width: new Set(), depth: new Set(), shelves: new Set() }
+  function limit(field, available, count, extra = 0) {
+    for (const edge of [0, kerf]) {
+      const max = extra + (available + edge) / count - kerf
+      const setting = imperial
+        ? (Math.floor(((max + epsilon) * 160) / 254) * 254) / 160
+        : Math.floor(max + epsilon)
+      if (setting > extra && setting < plan[field] - epsilon) candidates[field].add(setting)
+    }
+  }
+  for (let sides = 0; sides <= 2; sides++)
+    for (let panels = 1; panels <= shelves + 2; panels++)
+      limit('width', stockLength - sides * (height + kerf), panels, 2 * thickness)
+  for (let strips = 1; strips <= result.parts.length; strips++) limit('depth', stockWidth, strips)
+  for (let n = shelves - 1; n >= 0; n--) candidates.shelves.add(n)
+
+  const options = []
+  for (const [field, values] of Object.entries(candidates)) {
+    for (const value of [...values].sort((a, b) => b - a)) {
+      const next = solve({ ...plan, [field]: value })
+      if (!next.errors.length && next.sheets.length <= target) {
+        options.push({ field, value, sheets: next.sheets.length, waste: next.waste })
+        break
+      }
+    }
+  }
+  return options
 }
 
 export function solve(plan) {

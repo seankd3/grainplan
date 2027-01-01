@@ -549,6 +549,140 @@ small button {
   line-height: 1.6;
   margin-top: 8px;
 }
+#savings,
+.remnants {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+  font-size: 13px;
+}
+summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 550;
+  padding-block: 3px;
+}
+#savings button {
+  text-align: left;
+  color: #eceef1;
+  width: 100%;
+  padding: 10px 0;
+  justify-content: space-between;
+  white-space: normal;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+#savings small {
+  margin-top: 3px;
+  text-align: left;
+}
+#savings button span:last-child {
+  color: var(--accent);
+  font-size: 12px;
+}
+#sheets .job-head {
+  margin: 0 0 8px;
+  padding: 0 4px;
+  color: var(--green);
+  font-size: 14px;
+}
+#progress {
+  margin-right: auto;
+}
+#print-labels {
+  color: var(--accent);
+  font-size: 13px;
+}
+#clear-cuts {
+  background: var(--raised);
+  color: #ddd;
+  font-size: 12px;
+}
+#sheets h3 {
+  margin: 17px 0 8px;
+  color: var(--accent);
+  font-weight: 550;
+  line-height: 1.5;
+  letter-spacing: 0.6px;
+  font-size: 12px;
+}
+#sheets .sheet {
+  max-height: min(32vh, 330px);
+}
+.cut-step {
+  display: grid;
+  grid-template-columns: 24px 62px 50px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  min-height: 42px;
+  padding: 5px 3px;
+  color: #b7bac2;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cut-step:hover {
+  background: #ffffff06;
+}
+.cut-step input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--green);
+  cursor: pointer;
+  margin: 0;
+}
+.cut-step strong {
+  font: 600 14px var(--mono);
+  color: #f0c69a;
+}
+.cut-step b {
+  font: 14px var(--mono);
+  color: #efeff0;
+  text-align: right;
+}
+.cut-step:has(:checked) :is(b, strong) {
+  color: var(--green);
+}
+.sheet [data-cut].done rect {
+  fill: var(--green);
+}
+.remnants p {
+  font-family: var(--mono);
+}
+.remnant-list {
+  font-size: 9pt;
+}
+.remnant-list span {
+  display: inline-block;
+}
+@container (max-width: 570px) {
+  #sheets {
+    padding: 12px;
+  }
+  #sheets section {
+    padding: 12px;
+  }
+  #sheets .job-head {
+    gap: 4px;
+  }
+  #progress {
+    font-size: 12px;
+  }
+  #print-labels,
+  #clear-cuts {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .cut-step {
+    grid-template-columns: 18px 43px 26px auto 1fr;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .cut-step b {
+    font-size: 12px;
+  }
+}
+
 @media (max-height: 820px) {
   h2,
   section {
@@ -665,10 +799,8 @@ small button {
 article {
   container-type: inline-size;
 }
-@container (max-width: 600px) {
-  #drawing {
-    height: calc(100% - 38px);
-  }
+#drawing {
+  height: calc(100% - 38px);
 }
 @page {
   margin: 14mm;
@@ -686,6 +818,33 @@ article {
   }
   #paper {
     display: block !important;
+  }
+  .part-labels {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  .sticker {
+    break-inside: avoid;
+    border: 1px dashed #777;
+    padding: 10pt;
+    font-size: 9pt;
+    line-height: 1.7;
+  }
+  .sticker b {
+    font-size: 11pt;
+  }
+  .sticker strong {
+    font-size: 18pt;
+  }
+  .sticker .between {
+    font-weight: bold;
+    font-size: 11pt;
+  }
+  .sticker span {
+    margin-left: auto;
+    font-weight: normal;
+    font-size: 9pt;
   }
   #paper h1 {
     font-size: 18pt;
