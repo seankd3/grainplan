@@ -1,4 +1,4 @@
-import { defaults, solve } from './model.mjs'
+import { defaults, solve, sheetSavings } from './model.mjs'
 import { interpret } from './commands.mjs'
 
 function object(value) {
@@ -11,6 +11,7 @@ export function run(request) {
   const keys = {
     create: ['patch'],
     inspect: ['plan'],
+    savings: ['plan'],
     validate: ['plan'],
     change: ['plan', 'patch'],
     command: ['plan', 'text'],
@@ -26,6 +27,7 @@ export function run(request) {
   const next = { ...base, ...edits }
   const result = solve(next)
   const ok = !result.errors.length
+  if (op === 'savings') return { ok, errors: result.errors, options: sheetSavings(next, result) }
   return op === 'validate' ? { ok, errors: result.errors } : { ok, plan: next, ...result }
 }
 

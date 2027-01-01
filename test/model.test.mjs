@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { defaults, solve } from '../model.mjs'
+import { defaults, solve, sheetSavings } from '../model.mjs'
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, `${a} vs ${b}`)
 
@@ -171,5 +171,108 @@ test('layout invariants across counts, panel lengths and kerfs', () => {
         verifyLayout(plan, result)
       }
     }
+  }
+})
+
+test('offcuts start after the blade and account for all material on every used sheet', () => {
+  for (const kerf of [0, 3.175, 3.2, 6])
+    for (const shelves of [0, 2, 4, 24])
+      for (const depth of [300, 400, 1220]) {
+        const plan = { ...defaults, kerf, shelves, depth, quantity: 100 }
+        const { sheets, errors } = solve(plan)
+        assert.deepEqual(errors, [])
+        for (const sheet of sheets) {
+          const { cuts, offcuts, strips, rips, kerfArea } = sheet
+          assert.equal(strips, new Set(cuts.map((c) => c.y)).size)
+          const rectangles = [...cuts, ...offcuts]
+          const expectedRips = strips * depth + (strips - 1) * kerf === plan.stockWidth ? strips - 1 : strips
+          assert.equal(rips, expectedRips)
+          close(kerfArea, kerf * (rips * plan.stockLength + cuts.filter((c) => c.crosscut).length * depth))
+          for (const [i, rect] of rectangles.entries()) {
+            assert.ok(rect.length > 0 && rect.width > 0)
+            assert.ok(rect.x >= 0 && rect.y >= 0)
+            assert.ok(
+              rect.x + rect.length <= plan.stockLength + 1e-7 &&
+                rect.y + rect.width <= plan.stockWidth + 1e-7,
+            )
+            for (const b of rectangles.slice(i + 1))
+              assert.ok(
+                rect.x + rect.length + kerf <= b.x + 1e-7 ||
+                  b.x + b.length + kerf <= rect.x + 1e-7 ||
+                  rect.y + rect.width + kerf <= b.y + 1e-7 ||
+                  b.y + b.width + kerf <= rect.y + 1e-7,
+              )
+          }
+          close(
+            rectangles.reduce((sum, r) => sum + r.length * r.width, kerfArea),
+            plan.stockLength * plan.stockWidth,
+          )
+        }
+      }
+  const last = solve(defaults).sheets[1].offcuts.at(-1)
+  assert.deepEqual(last, { x: 0, y: 303.2, length: 2440, width: 916.8 })
+})
+
+test('a factory edge completes the final strip and part without a trim', () => {
+  const plan = {
+    ...defaults,
+    width: 120,
+    height: 100,
+    depth: 50,
+    shelves: 0,
+    thickness: 10,
+    kerf: 3,
+    stockLength: 203,
+    stockWidth: 103,
+  }
+  const [sheet] = solve(plan).sheets
+  assert.deepEqual(
+    sheet.cuts.map((c) => [c.strip, c.crosscut]),
+    [
+      [1, true],
+      [1, false],
+      [2, true],
+      [2, false],
+    ],
+  )
+  assert.equal(sheet.rips, 1)
+  assert.equal(sheet.kerfArea, 909)
+  assert.deepEqual(sheet.offcuts, [])
+  const [trimmed] = solve({ ...plan, stockLength: 206, stockWidth: 106 }).sheets
+  assert.equal(trimmed.rips, 2)
+  assert.equal(trimmed.cuts.filter((c) => c.crosscut).length, 4)
+  assert.deepEqual(trimmed.offcuts, [])
+})
+
+test('lower-stock alternatives preserve other dimensions and pass the actual rip plan', () => {
+  const options = sheetSavings(defaults, solve(defaults))
+  assert.deepEqual(
+    options.map((o) => [o.field, o.value, o.sheets]),
+    [
+      ['width', 846, 1],
+      ['depth', 240, 1],
+      ['shelves', 2, 1],
+    ],
+  )
+  assert.equal(solve({ ...defaults, width: 847 }).sheets.length, 2)
+  for (const units of ['mm', 'in'])
+    for (const kerf of [0, 3.2, 6])
+      for (const quantity of [1, 2, 8]) {
+        const plan = { ...defaults, units, kerf, quantity, shelves: 6 }
+        const result = solve(plan)
+        for (const { field, value, sheets, waste } of sheetSavings(plan, result)) {
+          const next = solve({ ...plan, [field]: value })
+          assert.ok(value < plan[field])
+          assert.deepEqual(next.errors, [])
+          assert.equal(next.waste, waste)
+          assert.equal(sheets, next.sheets.length)
+          assert.ok(sheets < result.sheets.length && sheets <= quantity)
+          if (field !== 'shelves' && units === 'in')
+            close((value * 16) / 25.4, Math.round((value * 16) / 25.4))
+        }
+      }
+  for (const changes of [{ width: 0 }, { shelves: 2 }, { height: 3000 }]) {
+    const plan = { ...defaults, ...changes }
+    assert.deepEqual(sheetSavings(plan, solve(plan)), [])
   }
 })

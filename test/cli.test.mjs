@@ -60,3 +60,12 @@ test('relative commands cannot coerce malformed source dimensions or counts into
     assert.equal(reply.parts, undefined)
   }
 })
+
+test('agent can ask for changes to meet a sheet shortage without applying them', () => {
+  const plan = { ...defaults, quantity: 1 }
+  const reply = invoke({ op: 'savings', plan }, 1)
+  assert.equal(reply.ok, false)
+  assert.equal(reply.options[0].field, 'width')
+  assert.equal(reply.options[0].value, 846)
+  assert.equal(invoke({ op: 'change', plan, patch: { width: 846 } }).sheets.length, 1)
+})
