@@ -118,7 +118,11 @@ export function workshop({ current, change, choose, notify, layout }) {
     const { plan, selected } = current()
     const input = new FormData(e.target)
     const patch = { name: input.get('name').trim(), axes: input.get('axes') }
-    for (const key of ['length', 'width', 'x', 'y', 'z']) patch[key] = signed(input.get(key), plan.units)
+    // Keep untouched millimetres exact even when the inch display cannot round-trip.
+    for (const key of ['length', 'width', 'x', 'y', 'z']) {
+      const field = e.target.elements.namedItem(key)
+      if (field.value !== field.defaultValue) patch[key] = signed(field.value, plan.units)
+    }
     change({ ...plan, pieces: editPiece(plan, selected, patch) })
   })
   const click = tryEdit((e) => {

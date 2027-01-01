@@ -1597,7 +1597,7 @@ kbd {
   }
 }
 #variants {
-  margin-bottom: 16px;
+  margin-bottom: 8px;
   font-size: 12px;
 }
 #variants button {
@@ -1609,9 +1609,6 @@ kbd {
   color: #ffc292;
 }
 
-#variants {
-  margin-bottom: 8px;
-}
 #design-note {
   color: var(--dim);
   font-size: 12px;

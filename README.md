@@ -16,7 +16,7 @@ Use Node.js 24.2 or newer. Run `npm start` in this directory and open [the works
 4. Open **Cut guide**. Each step names the piece to cut and the two results. Measure from the left end for crosscuts or the top edge for rips on that particular blank. Kerf falls to the right or below. B numbers are intermediate blanks, P numbers are finished parts, and R numbers are offcuts after kerf. Blank and remainder numbers restart on each board. **Add as part** reuses an offcut's dimensions and recalculates the whole layout before you start checking off parts.
 5. **Save** downloads a JSON design. **Open** restores it. Free build keeps the current draft and cut marks in the tab when session storage is available. Save a file before closing it. Drafts with overlaps or parts that won't fit can be saved. Resolve errors before printing plans or labels. Editing the design clears cut marks. Changing display units preserves them.
 
-For a worked example choose **Try a one-board riser** with no parts. It sizes a top, two sides and a back rail to the current board. The default board yields a 36″ wide, 8¾″ tall, 12″ deep riser in five cuts. The largest remaining piece measures 43⅝″ × 7⅞″.
+For a worked example choose **Desk riser** with no parts. It sizes a top, two sides and a back rail to the current board. The default board yields a 36″ wide, 8¾″ tall, 12″ deep riser in five cuts. The largest remaining piece measures 43⅝″ × 7⅞″.
 
 ![Ordered cuts, blanks and finished part checklist](docs/board-guide.png)
 
