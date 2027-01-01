@@ -2,20 +2,56 @@
 
 # Grainplan
 
-Plan an open birch plywood bookcase locally. The interactive drawing, cut list, stock layout, agent responses and printout all use [the same geometry and cutting model](model.mjs). No accounts, network services or package installation required.
+Start with the wood you have. Lay out individual parts in 3D and get a cut sequence that respects the board count, grain and saw kerf. You can also edit a parametric bookcase. The drawing, cut list, agent responses and printout use the [same model](model.mjs). Everything runs locally without accounts or a package install.
 
-![Grainplan workshop in dark theme](docs/workshop.png)
+![Desk riser assembled from four parts on a single board](docs/free-build.png)
 
-## Start a project
+## Start from a board
 
-Use Node.js 24.2 or newer. In this directory run `npm start` and open [the workshop](http://127.0.0.1:4173). Set `PORT` to choose another local port. Stop the server with Ctrl+C.
+Use Node.js 24.2 or newer. Run `npm start` in this directory and open [the workshop](http://127.0.0.1:4173). Set `PORT` to choose another local port. Stop the server with Ctrl+C.
+
+1. In **Free build**, enter usable length and width after squaring, quantity, actual thickness and measured saw kerf. A fresh tab starts with one 96″ × 12″ × ¾″ board and a ⅛″ kerf. Measure your stock. Enter 11¼″ if that is the actual width of a nominal 12″ board. **New build** clears the parts and keeps your stock settings.
+2. Name a part and enter finished dimensions. Length runs with the grain. Choose an orientation, then **Add part**. Each piece starts beside the last. Alternatively, **Split** crosscuts one whole board or rips it into equal strips after subtracting the separating kerfs. One ⅛″ crosscut through a 96″ board gives two equal panels measuring **47 15/16″ each**. The sizes stay fixed if you later change the stock.
+3. Select a part in the drawing, stock map or cut list. Edit its size, orientation or position and press **Apply**. To line it up, choose another part, a face and alignment, then press **Place**. This sets the position once. Drag a part in X/Y or X/Z to move it. Nearby faces snap together. Hold Alt for just the 1 mm or 1/16″ grid. Drag empty space to orbit, scroll to zoom and double-click to reset.
+4. Open **Cut guide**. Each step names the piece to cut and the two results. Measure from the left end for crosscuts or the top edge for rips on that particular blank. Kerf falls to the right or below. B numbers are intermediate blanks, P numbers are finished parts, and R numbers are offcuts after kerf. Blank and remainder numbers restart on each board. **Add as part** reuses an offcut's dimensions and recalculates the whole layout before you start checking off parts.
+5. **Save** downloads a JSON design. **Open** restores it. Free build keeps the current draft and cut marks in the tab when session storage is available. Save a file before closing it. Drafts with overlaps or parts that won't fit can be saved. Resolve errors before printing plans or labels. Editing the design clears cut marks. Changing display units preserves them.
+
+For a worked example choose **Try a one-board riser** with no parts. It sizes a top, two sides and a back rail to the current board. The default board yields a 36″ wide, 8¾″ tall, 12″ deep riser in five cuts. The largest remaining piece measures 43⅝″ × 7⅞″.
+
+![Ordered cuts, blanks and finished part checklist](docs/board-guide.png)
+
+### Local commands
+
+The command bar accepts specific English instructions, one per submission in Free build. There is no AI chat. Bare numbers use the active units. Use explicit units on each length when mixing them. Try these on an empty build.
+
+- `Use an 8ft x 1ft board`
+- `Set thickness to 3/4 inch`
+- `Set kerf to 1/8 inch`
+- `Add a top 36" x 12"`
+- `Add 2 sides 8" x 12"`
+- `Move P1 to 0, 8", 0`
+- `Remove P3`
+
+Parts added by command start flat. Use the inspector to turn sides upright and place them. To divide a fresh board instead, use `Split into 3 equal pieces` or `Rip into 4 equal strips`.
+
+### What the fit check covers
+
+Free build supports up to 64 rectangular pieces, six right-angle orientations and 1–20 identical boards. The [planner](packing.mjs) tries several part orders and straight cuts across loose blanks. A full kerf is required for every trim. Parts keep their grain direction. The planner never adds stock. A partial layout shows what fit and flags remaining parts. A different cut order could still work. Waste counts blade loss and unused material on boards actually opened.
+
+The model checks for overlaps. It permits disconnected pieces and does not design joints, account for defects or wood movement, or verify support and load capacity. Confirm those separately. Inch displays round to 1/64″ and metric displays to 0.001 mm. An ≈ marks rounding. Use the metric values in the cut guide for finer splits.
+
+## Open bookcase
+
+Choose **Open bookcase** in the workspace menu to use the original parametric sheet project.
+
+![Bookcase workshop in dark theme](docs/workshop.png)
 
 1. Set outside width, height and depth, then choose the number of **interior** shelves. Press Enter or leave a field to apply. Use the measured panel thickness, usable sheet dimensions, available sheet count and actual blade kerf.
 2. Drag to orbit, scroll to zoom and double-click to reset. Arrow keys rotate a focused drawing. Toggle dimensions, part IDs or the exploded view above the drawing. Select a cut-list row or panel to highlight the group and see shelf offsets. Overall dimensions apply to the assembled case.
 3. Check **Sheet layout**. Each rectangle has a part ID. Grain runs along sheet length. The first number in a cut size follows the grain. Switch between mm and in without changing the plan. Inch labels round to 1/64″ and metric labels to 0.001 mm. An ≈ marks approximation. Focus an input for the underlying value.
 4. **Save** downloads a plan JSON file. **Open** loads a saved plan. Save a file to keep the design after closing the tab. **Print plans** creates an assembly view, part list, offsets and individual sheet maps with cut coordinates. Choose PDF in the browser print dialog for a portable copy. Fix any errors before saving or printing. Undo and redo work across file opens.
 
-## In the shop
+### In the shop
 
 **Before buying plywood**, expand **Ways to use fewer sheets** under Sheet usage. The planner checks one change at a time, using whole millimetres or sixteenths of an inch for width and depth. It also checks lower shelf counts. Each option shows the new sheet count and waste. Apply one if it suits the project, or leave the dimensions alone. Undo restores the old design. With the example, changing the width from 900 to 846 mm keeps all four interior shelves and fits one sheet instead of two.
 
@@ -25,7 +61,7 @@ Use Node.js 24.2 or newer. In this directory run `npm start` and open [the works
 
 Check a part off when ready. Its rectangle turns green. While you have checked parts, the browser keeps the job in tab session storage, if available, so a reload can resume it. Switching units keeps marks. Changing dimensions, counts or kerf, opening a saved plan or choosing **Reset marks** clears them. The saved design never includes work progress. Suggestions hide once cutting starts.
 
-## Describe or revise the case
+### Describe or revise the case
 
 The command bar recognizes local English commands. It has no AI chat or remote model. Try any of these.
 
@@ -41,7 +77,7 @@ Commands edit the current case. Omitted settings stay unchanged. Bare lengths us
 
 ![One-sheet layout after editing width, thickness, shelf count and kerf](docs/layout.png)
 
-## Construction assumptions
+### Construction assumptions
 
 A1 and A2 are full-height left and right sides. B1 and B2 are the flush top and bottom. C1 is the lowest interior shelf. All horizontals fit between the sides with equal clear openings. Their length is the outside width minus twice the measured thickness. Each part is as deep as the case. There is no back, edging, toe kick or allowance for housed joints.
 
@@ -61,12 +97,34 @@ node -p 'JSON.stringify({op:"inspect",plan:require("./case.grainplan.json")})' |
 
 | op | Request fields besides op | Response |
 | --- | --- | --- |
-| create | optional patch with overrides to defaults | full |
+| build | optional patch to Free build defaults | full |
+| create | optional patch to bookcase defaults | full |
 | inspect | plan | full |
 | savings | plan | ok, errors, options |
 | change | plan, patch with fields to replace | full |
 | command | plan, text with a supported command | full |
 | validate | plan | ok, errors |
+
+### Free build files (version 2)
+
+`echo '{"op":"build"}' | node cli.mjs` creates the default empty board plan. Supply a partial override in `patch` to start with different material or parts. Save just the returned `plan`. The following complete example has one part.
+
+```json
+{
+  "version": 2, "title": "Shelf", "units": "in",
+  "stockLength": 2438.4, "stockWidth": 304.8, "thickness": 19.05,
+  "kerf": 3.175, "quantity": 1,
+  "pieces": [
+    {"id":"P1","name":"Shelf","length":609.6,"width":254,"axes":"xzy","x":0,"y":0,"z":0}
+  ]
+}
+```
+
+All file dimensions and positions are millimetres. For `change`, replace the entire `pieces` array when changing parts. Give each part a unique ID from P1 to P9999. Names and titles take 1–48 characters. The three distinct letters of `axes` name the world directions of grain length, width and thickness, in that order. XYZ positions mark the lower left front corner relative to the project origin and can range from −100000 to 100000 mm. X increases right, Y up and Z back.
+
+Free build returns `unplaced` IDs and uses `sheets` for boards actually used. Each has `cuts`, `offcuts`, `kerfArea` and ordered `steps`. A step has `source` (Stock or a B label), `axis` (crosscut or rip), `at` (finished length or width from the source edge), `first` (left or top result) and `rest` (right or bottom result, null when consumed by the kerf). With no steps, the only part is the whole board. A partial layout or overlap returns `ok:false` and exit 1. Never cut from that preview. The bookcase-only `savings` operation returns no options for Free build.
+
+### Bookcase files (version 1)
 
 The default plan below shows all required fields. Unknown keys are rejected. Lengths in JSON are **always in millimetres**, even when units is `"in"`. Units only selects display and bare command input. Lengths range from 0.01 to 100000 mm except kerf, which ranges from 0 to 100 mm. Shelves must be an integer from 0 to 24 and quantity from 1 to 100.
 

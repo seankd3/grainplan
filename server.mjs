@@ -5,6 +5,9 @@ import { extname } from 'node:path'
 const assets = new Set([
   'index.html',
   'app.mjs',
+  'boards.mjs',
+  'packing.mjs',
+  'workshop.mjs',
   'drawing.mjs',
   'commands.mjs',
   'model.mjs',

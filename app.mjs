@@ -1,6 +1,8 @@
 import { defaults, solve, sheetSavings } from './model.mjs'
 import { parseLength, formatInput, formatLength, interpret } from './commands.mjs'
-import { draw, home, hit } from './drawing.mjs'
+import { blank, boardProblem, editPiece, moved } from './boards.mjs'
+import { workshop, escape, boardPreview } from './workshop.mjs'
+import { draw, home, hit, dragDelta, assemblyBounds } from './drawing.mjs'
 
 const $ = (id) => document.getElementById(id)
 const icons = {
@@ -34,23 +36,43 @@ for (const el of document.querySelectorAll('[data-icon]')) {
 
 // Keep the current job in this tab only. A saved design never carries cut marks.
 const jobKey = 'grainplan.job.v1'
-const finished = new Set()
-let plan = defaults
+const draftKey = 'grainplan.free.v2'
+const modeKey = 'grainplan.mode'
+const custom = () => plan.version === 2
+const boardHome = { ...home, pitch: 0.18 }
+const startView = () => (custom() ? boardHome : home)
+const bookExamples = $('examples').innerHTML
+const bookPlaceholder = $('phrase').placeholder
+const jobs = { 1: { plan: defaults, finished: new Set() }, 2: { plan: blank, finished: new Set() } }
+let plan = blank
 try {
-  const job = JSON.parse(sessionStorage.getItem(jobKey))
-  if (job && Array.isArray(job.finished)) {
-    const restored = solve(job.plan)
-    if (!restored.errors.length) {
-      for (const part of restored.parts) if (job.finished.includes(part.id)) finished.add(part.id)
-      if (finished.size) plan = job.plan
-    }
+  for (const [version, key] of [
+    [1, jobKey],
+    [2, draftKey],
+  ]) {
+    const saved = JSON.parse(sessionStorage.getItem(key))
+    if (saved?.plan?.version !== version || !Array.isArray(saved.finished)) continue
+    const restored = solve(saved.plan)
+    if (version === 2 ? boardProblem(saved.plan) : restored.errors.length) continue
+    const job = jobs[version]
+    job.plan = saved.plan
+    if (!restored.errors.length)
+      for (const part of restored.parts) if (saved.finished.includes(part.id)) job.finished.add(part.id)
   }
+  const mode = sessionStorage.getItem(modeKey)
+  plan = jobs[mode === '1' || (!mode && jobs[1].finished.size) ? 1 : 2].plan
 } catch {
   /* Storage can be disabled. The live checklist still works. */
 }
-
+let finished = jobs[plan.version].finished
 function rememberJob() {
+  jobs[plan.version].plan = plan
   try {
+    sessionStorage.setItem(modeKey, String(plan.version))
+    if (custom()) {
+      sessionStorage.setItem(draftKey, JSON.stringify({ plan, finished: [...finished] }))
+      return
+    }
     if (finished.size) sessionStorage.setItem(jobKey, JSON.stringify({ plan, finished: [...finished] }))
     else sessionStorage.removeItem(jobKey)
   } catch {
@@ -59,18 +81,27 @@ function rememberJob() {
 }
 
 function switchPlan(next) {
-  if (Object.keys(plan).some((key) => key !== 'units' && next[key] !== plan[key])) {
+  const switching = next.version !== plan.version
+  if (switching) {
+    finished = jobs[next.version].finished
+    view.selected = null
+    view.explode = false
+    Object.assign(view, next.version === 2 ? boardHome : home)
+  }
+  const previous = jobs[next.version].plan
+  if (Object.keys(previous).some((key) => key !== 'units' && next[key] !== previous[key])) {
     finished.clear()
     $('sheets').scrollTop = 0
   }
   plan = next
   rememberJob()
   render()
+  if (switching) showLayout(false)
 }
 let result = solve(plan)
 const past = [],
   future = []
-const view = { ...home, dims: true, labels: false, explode: false, selected: null }
+const view = { ...startView(), dims: true, labels: false, explode: false, selected: null }
 const fmt = (n) => formatLength(n, plan.units)
 const size = (...values) => values.map(fmt).join(' × ')
 const waste = () => (100 * result.waste).toFixed(1) + '%'
@@ -85,6 +116,10 @@ function notify(message, error = false) {
   timer = setTimeout(() => ($('reply').hidden = true), error ? 6500 : 3500)
 }
 function change(next) {
+  if (next.version === 2) {
+    const problem = boardProblem(next)
+    if (problem) return notify(problem, true)
+  }
   if (Object.keys(plan).every((key) => plan[key] === next[key])) return render()
   past.push(plan)
   if (past.length > 100) past.shift()
@@ -108,6 +143,14 @@ document.addEventListener('keydown', (event) => {
 })
 for (const units of ['in', 'mm']) $(units).onclick = () => change({ ...plan, units })
 
+const free = workshop({
+  current: () => ({ plan, result, selected: view.selected }),
+  change,
+  choose: (id) => (view.selected = id),
+  notify,
+  layout: showLayout,
+})
+$('mode').onchange = () => change(jobs[$('mode').value].plan)
 const fields = {
   width: 'Width',
   height: 'Height',
@@ -163,6 +206,10 @@ function field(container, key) {
       if (count && !/^\d+$/.test(text)) throw new Error('Enter a whole number.')
       const value = count ? Number(text) : parseLength(text, plan.units)
       if (!Number.isFinite(value)) throw new Error('Number too large.')
+      if (custom()) {
+        const problem = boardProblem({ ...plan, [key]: value })
+        if (problem) throw new Error(problem)
+      }
       change({ ...plan, [key]: value })
     } catch (error) {
       updateField(key)
@@ -178,7 +225,7 @@ function updateField(key) {
   if (counts[key]) {
     input.value = plan[key]
     $(key + '-minus').disabled = plan[key] <= counts[key][0]
-    $(key + '-plus').disabled = plan[key] >= counts[key][1]
+    $(key + '-plus').disabled = plan[key] >= (custom() ? 20 : counts[key][1])
   } else {
     input.value = fmt(plan[key]).replace(/ mm|″/, '')
     input.nextElementSibling.textContent = plan.units
@@ -188,12 +235,16 @@ function updateField(key) {
 
 let faces = []
 function paint() {
-  if (!$('scene').hidden) faces = draw($('drawing'), plan, result, view)
+  if ($('scene').hidden) return
+  if (custom() && !result.parts.length) {
+    draw(canvas, plan, { parts: [boardPreview(plan)] }, { ...view, labels: false })
+    faces = []
+  } else faces = draw(canvas, plan, result, view)
 }
 const canvas = $('drawing')
 new ResizeObserver(paint).observe(canvas)
 function reset() {
-  Object.assign(view, home)
+  Object.assign(view, startView())
   paint()
 }
 function rotate(dx, dy) {
@@ -208,21 +259,51 @@ function zoom(factor) {
 let drag
 canvas.onpointerdown = (e) => {
   canvas.setPointerCapture(e.pointerId)
-  drag = { x: e.clientX, y: e.clientY, moved: false }
+  const id = hit(faces, e.offsetX, e.offsetY)
+  const part = custom() && result.parts.find((p) => p.id === id)
+  drag = { x: e.clientX, y: e.clientY, moved: false, part, original: result }
+  if (part) view.bounds = assemblyBounds(result.parts)
 }
 canvas.onpointermove = (e) => {
   if (!drag || !canvas.hasPointerCapture(e.pointerId)) return
   const x = e.clientX - drag.x,
     y = e.clientY - drag.y
   if (!drag.moved && Math.hypot(x, y) < 3) return
+  if (drag.part) {
+    const plane = $('plane').value
+    const delta = dragDelta(canvas, plan, drag.original, view, x, y, plane)
+    const patch = moved(drag.part, drag.original.parts, delta, plane, plan.units, !e.altKey)
+    const next = { ...plan, pieces: editPiece(plan, drag.part.id, patch) }
+    if (boardProblem(next)) return
+    drag.moved = true
+    drag.next = next
+    result = solve(next)
+    view.selected = drag.part.id
+    paint()
+    $('drag-hint').textContent = Object.entries(patch)
+      .map(([k, v]) => k.toUpperCase() + ' ' + fmt(v))
+      .join(' · ')
+    return
+  }
   drag = { x: e.clientX, y: e.clientY, moved: true }
   rotate(-x, y)
 }
 canvas.onpointerup = (e) => {
-  if (drag && !drag.moved) select(hit(faces, e.offsetX, e.offsetY)?.[0])
+  view.bounds = null
+  if (drag?.next) change(drag.next)
+  else if (drag && !drag.moved) {
+    const id = hit(faces, e.offsetX, e.offsetY)
+    select(custom() ? id : id?.[0])
+  }
   drag = null
+  $('drag-hint').textContent = ''
 }
-canvas.onpointercancel = () => (drag = null)
+canvas.onpointercancel = () => {
+  drag = null
+  view.bounds = null
+  $('drag-hint').textContent = ''
+  render()
+}
 canvas.ondblclick = reset
 canvas.addEventListener(
   'wheel',
@@ -256,6 +337,7 @@ function showLayout(layout) {
   notify('')
   $('scene').hidden = $('tools').hidden = layout
   $('sheets').hidden = !layout
+  $('stockline').hidden = layout || !custom() || !result.sheets.length
   setPressed('layout', layout)
   setPressed('model', !layout)
   paint()
@@ -268,13 +350,14 @@ function select(id) {
   view.selected = view.selected === id ? null : id
   output()
   paint()
+  if (custom() && view.selected && innerWidth > 880) $('inspector').scrollIntoView({ block: 'nearest' })
 }
 function sheet({ cuts, offcuts }, i, mode) {
   const mini = mode === 'mini',
     print = mode === 'print'
   const L = plan.stockLength,
     W = plan.stockWidth
-  const font = Math.min(L / 32, W / 12)
+  const font = custom() ? Math.min(L / 35, W / 4) : Math.min(L / 32, W / 12)
   const line = L / (mini ? 120 : 720)
   const pattern = mode + i
   return `<svg class="sheet" viewBox="0 0 ${L} ${W}" role="img" aria-label="Sheet ${i + 1}, grain along length">
@@ -293,12 +376,14 @@ function sheet({ cuts, offcuts }, i, mode) {
     }
     ${cuts
       .map(({ x, y, length, width, id }) => {
-        const selected = !print && view.selected === id[0]
+        const selected = !print && view.selected === (custom() ? id : id[0])
         const fill = print
           ? '#fff'
           : selected
             ? '#ffa252'
-            : { A: '#e0b485', B: '#f0cd9f', C: '#c79464' }[id[0]]
+            : custom()
+              ? ['#e0b485', '#ecce9d', '#cf9969', '#d5ac84'][Number(id.slice(1)) % 4]
+              : { A: '#e0b485', B: '#f0cd9f', C: '#c79464' }[id[0]]
         const fs = Math.min(font, width * 0.55, length / (id.length * 0.9))
         return `<g data-cut="${id}"><rect x="${x}" y="${y}" width="${length}" height="${width}" fill="${fill}" stroke="#28241f" stroke-width="${line}"/>${mini ? '' : `<text x="${x + length / 2}" y="${y + width / 2}" fill="#302417" font-family="monospace" font-size="${fs}" text-anchor="middle" dominant-baseline="central">${id}</text>`}</g>`
       })
@@ -370,6 +455,12 @@ function guide(s, i, errors) {
 function progress() {
   const meter = $('progress')
   if (!meter) return
+  for (const button of document.querySelectorAll('[data-offcut]'))
+    button.disabled = finished.size > 0 || result.errors.length > 0
+  for (const button of document.querySelectorAll('[data-group]')) {
+    if (custom() && !result.unplaced.includes(button.dataset.group))
+      button.querySelector('.count').textContent = finished.has(button.dataset.group) ? '✓' : ''
+  }
   meter.textContent = finished.size + ' / ' + result.parts.length + ' parts ready'
   $('clear-cuts').disabled = !finished.size
   for (const element of document.querySelectorAll('main [data-cut]'))
@@ -391,6 +482,11 @@ function updateSavings() {
 function output() {
   const { parts, sheets, errors } = result
   $('total').textContent = parts.length + ' pcs'
+  if (custom()) {
+    free.update(plan, result, view.selected, fmt, sheet, materialUse)
+    showGuide(sheets, errors)
+    return
+  }
   $('parts').innerHTML = parts.length
     ? '<h3 class="between">Part <span>Qty</span></h3>'
     : 'Check the case dimensions.'
@@ -423,19 +519,27 @@ function output() {
     <div id="alternatives">${savings()}</div>`
     : title + '<p>Layout unavailable</p>'
   if (sheets.length) $('see').onclick = $('mini').onclick = () => showLayout(true)
-  $('sheets').innerHTML = sheets.length
-    ? `
-    <div class="between job-head"><b id="progress" role="status"></b><button id="clear-cuts">Reset marks</button>
-    <button id="print-labels" ${errors.length ? 'disabled' : ''}>${icon('print')} Print labels</button></div>
-    <p>Rip along the grain, then work left to right. Use finished lengths with ${measure(plan.kerf)} kerf on the waste side. Edge fits need no final cut.</p>
-    <p>Check off each labeled part. Plan edits reset marks. Switching units keeps them.</p>
-    ${sheets.map((s, i) => guide(s, i, errors)).join('')}`
-    : '<p>No feasible layout yet.</p>'
-  progress()
+  showGuide(sheets, errors)
   $('valid').innerHTML = errors.length
     ? icon('help') + 'Review plan'
     : icon('check') + 'All parts fit available stock'
   $('valid').classList.toggle('error', !!errors.length)
+}
+function showGuide(sheets, errors) {
+  $('sheets').innerHTML = sheets.length
+    ? `
+    ${errors.length ? '<p class="error">Preview only. Resolve all errors before cutting.</p>' : ''}
+    <div class="between job-head"><b id="progress" role="status"></b><button id="clear-cuts">Reset marks</button>
+    <button id="print-labels" ${errors.length ? 'disabled' : ''}>${icon('print')} Print labels</button></div>
+    ${custom() ? '<p>Measure each crosscut from the left end of the named blank and each rip from its top edge. Kerf falls to the right or below. B = next blank, P = part, R = remainder.</p>' : `<p>Rip along the grain, then work left to right. Use finished lengths with ${measure(plan.kerf)} kerf on the waste side. Edge fits need no final cut.</p>`}
+    <p>Check off each labeled part. Plan edits reset marks. Switching units keeps them.</p>
+    ${sheets.map((s, i) => (custom() ? boardGuide(s, i, false) : guide(s, i, errors))).join('')}`
+    : '<p>Add parts that fit the board to see the cut guide.</p>'
+  progress()
+}
+$('stockline').onclick = (e) => {
+  const cut = e.target.closest('[data-cut]')
+  if (cut) select(cut.dataset.cut)
 }
 $('parts').onclick = (e) => {
   const btn = e.target.closest('button')
@@ -460,20 +564,56 @@ $('sheets').onclick = (e) => {
     return
   }
   const cut = e.target.closest('[data-cut]')
-  if (cut) select(cut.dataset.cut[0])
+  if (cut) select(custom() ? cut.dataset.cut : cut.dataset.cut[0])
+  const pick = e.target.closest('[data-offcut]')
+  if (pick && !finished.size && !result.errors.length) {
+    const [board, index] = pick.dataset.offcut.split('-')
+    const { length, width } = result.sheets[board].offcuts[index]
+    try {
+      free.add({ name: 'Offcut', length, width }, 1)
+    } catch (error) {
+      notify(error.message, true)
+    }
+  }
 }
 function render() {
   result = solve(plan)
   notify('')
-  for (const key of Object.keys(fields)) updateField(key)
+  $('mode').value = String(plan.version)
+  document.body.classList.toggle('free', custom())
+  document.title = (custom() ? plan.title : 'Open bookcase') + ' · Grainplan'
+  $('stock-label').textContent = custom() ? 'Your boards' : 'Sheet stock'
+  $('layout').lastChild.textContent = custom() ? 'Cut guide' : 'Sheet layout'
+  $('drawing').setAttribute(
+    'aria-label',
+    custom() ? 'Assembly. Drag parts to move or drag empty space to orbit.' : 'Bookcase. Drag to orbit.',
+  )
+  $('orbit').firstElementChild.lastChild.textContent = custom()
+    ? 'Drag part to move · background to orbit'
+    : 'Drag to orbit'
+  if (!custom()) {
+    for (const id of ['intro', 'quick', 'stockline', 'inspector']) $(id).hidden = true
+    $('design').insertBefore($('material'), $('stock'))
+  } else $('design').insertBefore($('stock'), $('material'))
+  $('examples').innerHTML = custom()
+    ? `<h3>Board commands · No AI chat</h3><p>Length follows grain. Use feet, inches or mm.</p><button>Split into 3 equal pieces</button><button>Use an 8ft x 1ft board</button><button>Add a top 36" x 12"</button><button>Add 2 sides 8" x 12"</button><button>Move P1 to 0, 8", 0</button><button>Set kerf to 1/8 inch</button>`
+    : bookExamples
+  $('phrase').placeholder = custom() ? 'Add 2 shelves 24" x 10"' : bookPlaceholder
+  for (const key of ['stockLength', 'stockWidth', 'quantity']) {
+    const label = key === 'quantity' && custom() ? 'Boards available' : fields[key]
+    $(key).closest('.field').querySelector('label').textContent = label
+    $(key).setAttribute('aria-label', (custom() ? 'Board ' : 'Sheet ') + label)
+  }
+  for (const key of Object.keys(fields)) if (key in plan) updateField(key)
   for (const units of ['mm', 'in']) setPressed(units, plan.units === units)
   $('undo').disabled = !past.length
   $('redo').disabled = !future.length
-  $('gap').textContent = result.gap === null ? '' : fmt(result.gap) + ' clear per opening'
+  $('gap').textContent = custom() || result.gap === null ? '' : fmt(result.gap) + ' clear per opening'
   $('alerts').hidden = !result.errors.length
   $('alerts').textContent = result.errors.join(' ')
-  $('print').disabled = $('save').disabled = !!result.errors.length
-  if (!result.parts.some((p) => p.id[0] === view.selected)) view.selected = null
+  $('print').disabled = !!result.errors.length || !result.parts.length
+  $('save').disabled = !custom() && !!result.errors.length
+  if (!result.parts.some((p) => (custom() ? p.id : p.id[0]) === view.selected)) view.selected = null
   output()
   refreshView()
 }
@@ -492,8 +632,15 @@ $('command').onsubmit = (e) => {
   e.preventDefault()
   try {
     const patch = interpret($('phrase').value, plan)
+    if (custom()) {
+      const problem = boardProblem({ ...plan, ...patch })
+      if (problem) throw new Error(problem)
+      if (patch.pieces)
+        view.selected = patch.pieces.length > plan.pieces.length ? patch.pieces[plan.pieces.length].id : null
+    }
     change({ ...plan, ...patch })
     $('phrase').value = ''
+    if (custom()) return
     if (!result.errors.length)
       notify(
         Object.keys(patch)
@@ -509,7 +656,7 @@ $('save').onclick = () => {
   link.href = URL.createObjectURL(
     new Blob([JSON.stringify(plan, null, 2) + '\n'], { type: 'application/json' }),
   )
-  link.download = 'open-bookcase.grainplan.json'
+  link.download = (custom() ? plan.title.replace(/[^a-z0-9_-]+/gi, '-') : 'open-bookcase') + '.grainplan.json'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
@@ -522,10 +669,13 @@ $('file').onchange = async () => {
     if (file.size > 64000) throw new Error('Plan exceeds 64 KB.')
     const next = JSON.parse(await file.text())
     const { errors } = solve(next)
-    if (errors.length) throw new Error(errors.join(' '))
-    finished.clear()
-    rememberJob()
+    if (next?.version === 2) {
+      const problem = boardProblem(next)
+      if (problem) throw new Error(problem)
+    } else if (errors.length) throw new Error(errors.join(' '))
+    jobs[next.version].finished.clear()
     change(next)
+    rememberJob()
     reset()
     notify('Opened ' + file.name)
   } catch (error) {
@@ -544,10 +694,10 @@ function partLabels(parts, sheets) {
       s.cuts
         .map((c) => {
           const p = byId.get(c.id)
-          return `<div class="sticker"><div class="between"><strong>${p.id}</strong> ${p.name}<span>Sheet ${i + 1} · Strip ${c.strip}</span></div>
+          return `<div class="sticker"><div class="between"><strong>${p.id}</strong> ${escape(p.name)}<span>${custom() ? 'Board ' + (i + 1) : 'Sheet ' + (i + 1) + ' · Strip ' + c.strip}</span></div>
     <b>Grain → ${measure(c.length)}</b>
     <div>Width ${measure(c.width)} · Thickness ${measure(p.thickness)}</div>
-    <div>${p.id.startsWith('C') ? 'Underside from case bottom　' + measure(p.y) : 'Open bookcase · Birch plywood'}</div>
+    <div>${p.id.startsWith('C') ? 'Underside from case bottom　' + measure(p.y) : custom() ? escape(plan.title) : 'Open bookcase · Birch plywood'}</div>
     </div>`
         })
         .join(''),
@@ -574,6 +724,29 @@ function preparePrint() {
     rows,
   ) => `<table><thead><tr>${columns.map((c) => '<th>' + c + '</th>').join('')}</tr></thead>
     <tbody>${rows.map((row) => '<tr>' + row.map((v) => '<td>' + v + '</td>').join('') + '</tr>').join('')}</tbody></table>`
+  if (custom()) {
+    const dims = assemblyBounds(parts)
+    if (!dims) {
+      paper.textContent = 'No parts yet.'
+      return
+    }
+    paper.innerHTML = `<h1>Grainplan / ${escape(plan.title)}</h1><p>Assembly W × H × D　${size(dims.dx, dims.dy, dims.dz)} · ${measure(plan.thickness)} thick</p>
+    <canvas id="figure"></canvas>
+    <p>Positions from project origin. X right, Y up, Z back. Axes list grain, width, thickness in order. Verify all joints, supports and loads separately. ≈ indicates rounding.</p>
+    ${table(
+      ['Part', 'Length → grain', 'Width', 'Axes', 'X', 'Y', 'Z'],
+      parts.map((p) => [
+        p.id + ' ' + escape(p.name),
+        measure(p.length),
+        measure(p.width),
+        p.axes.toUpperCase(),
+        ...[p.x, p.y, p.z].map(measure),
+      ]),
+    )}
+    ${sheets.map((s, i) => boardGuide(s, i, true)).join('')}`
+    draw($('figure'), plan, result, { ...boardHome, dims: true, labels: true }, true)
+    return
+  }
   paper.innerHTML = `${header}
     <p>W × H × D　${size(plan.width, plan.height, plan.depth)} · ${plan.shelves} interior shelves</p>
     <canvas id="figure"></canvas>
@@ -629,3 +802,36 @@ function preparePrint() {
 }
 window.addEventListener('beforeprint', preparePrint)
 $('print').onclick = () => window.print()
+
+function boardGuide(board, i, printing) {
+  const steps = board.steps
+    .map(
+      ({ source, axis, at, first, rest }, n) => `
+    <tr><td>${n + 1}</td><td>${source}</td><td>${axis === 'rip' ? 'Rip' : 'Crosscut'}</td>
+    <td>${measure(at)}</td><td>${first}${rest ? ' + ' + rest : ''}</td></tr>`,
+    )
+    .join('')
+  const parts = board.cuts
+    .map((c) => {
+      const name = escape(result.parts.find((p) => p.id === c.id).name)
+      const check = finished.has(c.id)
+      return `<label class="board-part">${printing ? (check ? '[x]' : '[　]') : `<input type="checkbox" data-piece="${c.id}" ${check ? 'checked' : ''} ${result.errors.length ? 'disabled' : ''}>`}
+      <b>${c.id} · ${name}</b><span>${measure(c.length)} × ${measure(c.width)}</span></label>`
+    })
+    .join('')
+  return `<section class="guide">
+  <div class="between"><b>Board ${i + 1} / ${plan.quantity}</b><span>Grain → ${size(plan.stockLength, plan.stockWidth)} · Kerf ${measure(plan.kerf)}</span></div>
+  ${sheet(board, i, printing ? 'print' : 'full')}
+  ${printing ? '<p>Crosscut from the left, rip from the top. Kerf on the right or below. B = blank, P = part, R = remainder. Keep the grain running left to right.</p>' : ''}
+  <h3>Cut sequence</h3>
+  ${steps ? `<table><thead><tr><th>#</th><th>From</th><th>Cut</th><th>At</th><th>Gives</th></tr></thead><tbody>${steps}</tbody></table>` : 'Use the whole board.'}
+  <h3>Finished parts</h3>${parts}
+  ${board.offcuts.length ? '<h3>Offcuts after kerf</h3>' + (printing ? '' : '<p>Adding a part recalculates the entire layout.</p>') : ''}
+  ${remains(board)
+    .map(
+      (line, j) =>
+        `<div class="between">${line}${printing ? '' : `<button data-offcut="${i}-${j}" ${finished.size || result.errors.length ? 'disabled' : ''}>Add as part</button>`}</div>`,
+    )
+    .join('')}
+  </section>`
+}

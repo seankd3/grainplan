@@ -5,6 +5,10 @@ import { defaults } from '../model.mjs'
 
 test('explicit unit overrides the current display unit including on fractions', () => {
   for (const [input, expected] of [
+    ['8ft', 2438.4],
+    ['1 foot', 304.8],
+    ['3 feet', 914.4],
+    ['3′ 6″', 1066.8],
     ['3/4"', 19.05],
     ['1 / 8 inch', 3.175],
     ['12 1/2 inches', 317.5],
@@ -31,7 +35,7 @@ test('malformed measurements are never parsed as the numeric prefix', () => {
     '2..3',
     '3mm more',
     '-1',
-    '3 feet',
+    '3 feet 12 inches',
     '2 inches mm',
     'NaN',
     'Infinity',
